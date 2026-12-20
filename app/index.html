@@ -585,6 +585,31 @@
   .dairy-learn label { display:block; margin-top:9px; color:var(--ink); font-size:13px; overflow-wrap:anywhere; }
   .dairy-learn select { width:100%; font-size:15px; min-height:40px; padding:8px 28px 8px 10px; color:var(--ink); border:1px solid #ddcdef; background-color:#fff; margin:4px 0 0; }
   .dairy-learn b { color:var(--gold-dark); font-size:17px; display:block; margin:9px 0 4px; }
+  #managerReview[hidden], #managerReview [hidden] { display:none!important; }
+  #managerReview { font-size:13px; line-height:1.55; overflow-wrap:anywhere; }
+  #managerReview h2 { margin-bottom:0; }
+  #reviewBody { margin-top:12px; }
+  #managerReview p { margin:7px 0; }
+  .review-filters { display:grid; grid-template-columns:1fr 1fr; align-items:end; gap:9px; }
+  .review-filters label { color:var(--ink-dim);font-size:12px;min-width:0; }
+  .review-filters select { width:100%;margin:4px 0 0;height:40px; padding:7px 23px 7px 10px; font-size:14px; }
+  #reviewReload { height:40px;padding:6px 8px; }
+  #reviewStats { background:#f7f3fc;border-radius:12px; padding:12px; margin:10px 0; }
+  #reviewStats b { display:block;color:var(--gold-dark);font-size:16px; }
+  #reviewTabs { display:flex;flex-wrap:wrap;gap:5px;margin:12px 0; }
+  #reviewTabs button { font-size:12px;min-height:34px;padding:5px 8px;border-radius:8px;background:#f4effa;color:var(--gold-dark); }
+  #reviewTabs button[aria-pressed=true] { background:var(--gold-dark);color:white; }
+  .review-entry { padding:12px 0 14px; border-top:1px solid var(--paper-dim); }
+  .review-entry strong { font-size:15px; }
+  .review-entry .review-label { display:inline-block;background:#f0edf7;color:var(--gold-dark);border-radius:6px;padding:3px 7px;font-size:12px;margin-right:7px; }
+  .review-entry .review-label[data-priority="2"] { background:#ffede4;color:#913616; }
+  .review-entry .review-label[data-priority="1"] { background:#fff5db;color:#79500d; }
+  .review-entry small { color:var(--ink-dim);display:block;font-size:12px; }
+  .review-entry details { margin-top:8px;color:var(--ink-dim); }
+  .review-entry summary { color:var(--gold-dark);cursor:pointer;font-weight:600; }
+  .review-entry .review-reason { background:#f8f6fb;padding:8px 10px;border-radius:9px; }
+  .review-entry .btn-ghost { margin:6px 0 0;padding-left:0; }
+  #reviewMore { margin-top:8px; }
 </style>
 </head>
 <body>
@@ -706,11 +731,6 @@
 
     <div class="card" id="todayEntryCard">
       <h2><span>今天的记录 <span class="hint" id="dateLabel"></span></span> <button class="btn-ghost" id="manageFieldsBtn">管理字段</button></h2>
-      <details id="dairyLearning" class="dairy-learn" hidden>
-        <summary>查看学习依据</summary>
-        <label>商品<select id="dairyProduct"></select></label>
-        <div id="dairyEvidence" aria-live="polite"></div>
-      </details>
       <div id="fieldsManage" style="display:none;margin-bottom:14px;">
         <div id="currentFieldsList"></div>
         <div class="add-item-form">
@@ -770,6 +790,32 @@
     </div>
 
     <div class="detail-col">
+    <section id="managerReview" class="card" hidden>
+      <h2><span>学习报告 <span class="hint">店长专属</span></span>
+        <button class="btn-ghost" id="reviewOpen" aria-controls="reviewBody" aria-expanded="false">查看报告</button></h2>
+      <div id="reviewBody" hidden>
+        <div class="review-filters">
+          <label>提交时间<select id="reviewDays"><option value="7">近 7 天</option><option value="30" selected>近 30 天</option><option value="90">近 90 天</option></select></label>
+          <button class="btn-secondary" id="reviewReload">刷新报告</button>
+        </div>
+        <p id="reviewStatus" class="hint" role="status"></p>
+        <div id="reviewContent" hidden>
+          <div id="reviewStats"></div>
+          <div class="review-filters">
+            <label>填写人<select id="reviewPerson"></select></label>
+            <label>商品<select id="reviewProduct"></select></label>
+          </div>
+          <div id="reviewTabs" aria-label="筛选状态"></div>
+          <div id="reviewList"></div>
+          <button id="reviewMore" class="btn-secondary" hidden>查看更多</button>
+          <details id="dairyLearning" class="dairy-learn" hidden>
+            <summary>查看学习依据</summary>
+            <label>商品<select id="dairyProduct"></select></label>
+            <div id="dairyEvidence" aria-live="polite"></div>
+          </details>
+        </div>
+      </div>
+    </section>
     <div class="card" id="allHistoryCard">
       <h2><span>全部记录</span> <span><button class="btn-ghost" id="refreshHistoryBtn">刷新</button> <button class="btn-ghost" id="toggleHistoryBtn">展开</button></span></h2>
       <div id="historyCalendarBody" style="display:none;">
@@ -987,6 +1033,8 @@ function invalidatePreview() {
   byId("resultCard").style.display = "none";
 }
 function leaveCategory() {
+  dismissReview(true);
+  sharedDairyHints = {};
   dairyCache = null;
   dairyPriorFlags.clear();
   byId("dairyLearning").open = false;
@@ -1327,9 +1375,9 @@ function dairyWarning(records, date, result, unit, learned = null) {
       if (used >= 0) daily.push(used);
     }
     const typical = dairyMedian(before.slice(-28).map(x => x.stock));
-    const median = dairyMedian(daily);
-    const mad = dairyMedian(daily.map(x => Math.abs(x-median)));
-    const ready = daily.length >= 14;
+    const median = learned?.fit.base ?? dairyMedian(daily);
+    const mad = learned?.fit.mad ?? dairyMedian(daily.map(x => Math.abs(x-median)));
+    const ready = (learned?.fit.n ?? daily.length) >= 14;
     const high = v => ready && v >= 2*median && v-median >= Math.max(5,4.5*mad);
     const plausible = value => before.length >= 14 && typical > 0 && value >= 0.3*typical && value <= 1.6*typical;
     const lostZero = stock > 0 && stock <= 0.15*typical && plausible(stock*10);
@@ -1354,7 +1402,7 @@ function dairyWarning(records, date, result, unit, learned = null) {
       statistical = true;
       const broadRise = learned?.rising.length >= 2 && usage <= expected*2.25;
       // 仅由预测模型新增的异常先提示。若同类更正确实反复发生，可在限幅内收紧。
-      const corroborated = high(usage) || (ref?.offset < 0 && !isolated);
+      const corroborated = high(usage) || ((ref?.tighten || ref?.offset < 0) && !isolated);
       level = !learned || (high(usage) && extreme) || (dailyHigh && corroborated && !broadRise) ? 2 : 1;
       tips.push("当天推算用量 " + usage + unit + "，参考用量 " + dairyRound(expected) + unit + "。" +
         (swapped ? swapHint : lostZero ? "请核对晚盘是否少写了一个 0。" : "请核对单位、进货和晚盘。活动日可按实保留。"));
@@ -1381,6 +1429,146 @@ function dairyWarning(records, date, result, unit, learned = null) {
 
 // 只缓存当次快照的计算结果。保存、重载、切换日期或分类后重新从流水学习。
 let dairyCache = null;
+let sharedDairyHints = {};
+let reviewAllowed=false, reviewData=null, reviewSequence=0, reviewFilter="pending", reviewLimit=10;
+const reviewStatusNames={pending:"待核对",changed:"已改数",noted:"有说明",all:"全部"};
+function clearReviewData(){
+  reviewData=null;
+  for(const id of ["reviewPerson","reviewProduct","reviewStats","reviewTabs","reviewList","dairyProduct","dairyEvidence"])byId(id).replaceChildren();
+  byId("reviewContent").hidden=true;
+  byId("dairyLearning").open=false;
+  byId("dairyLearning").hidden=true;
+}
+function dismissReview(revoke){
+  ++reviewSequence;
+  clearReviewData();
+  byId("reviewStatus").textContent="";
+  byId("reviewBody").hidden=true;
+  byId("reviewOpen").textContent="查看报告";
+  byId("reviewOpen").setAttribute("aria-expanded","false");
+  byId("reviewReload").disabled=false;
+  byId("reviewReload").textContent="刷新报告";
+  if (revoke) {
+    reviewAllowed=false;
+    byId("managerReview").hidden=true;
+    byId("reviewDays").value="30";
+  }
+}
+function reviewLine(parent,tag,text,cls) {
+  const node=document.createElement(tag);
+  if(cls)node.className=cls;
+  node.textContent=text;
+  parent.append(node);
+  return node;
+}
+function reviewAuthors(r){
+  return [...new Set([r.editor,r.stockBy,r.receiptBy,...r.changes.flatMap(c=>[c.actor,c.previousStockBy,c.previousReceiptBy])]
+    .filter(Boolean).map(a=>a.name))];
+}
+function renderReviewEntry(parent,r) {
+  const card=document.createElement("article");card.className="review-entry";parent.append(card);
+  const pending=r.status==="pending", fmt=n=>n==null?"未填":n+r.unit;
+  const title=reviewLine(card,"span",pending?(r.level>=2?"优先核对":"轻提示"):reviewStatusNames[r.status],"review-label");
+  title.dataset.priority=pending&&r.level>=2?"2":pending?"1":"0";
+  reviewLine(card,"strong",r.name+" · "+r.date.slice(5)+" 盘点");
+  const describe=a=>a?a.name+"　"+(a.at||"时间未知"):"署名未知";
+  if(r.ambiguous) {
+    reviewLine(card,"p","最后保存　"+describe(r.editor));
+    reviewLine(card,"small","版本时间不完整，无法判断各项数量由谁填写。");
+  } else {
+    if(r.stockBy)reviewLine(card,"p","晚盘　"+describe(r.stockBy)+(r.lateEntry?" · 后补":""));
+    if(r.receiptBy)reviewLine(card,"p","进货　"+describe(r.receiptBy));
+  }
+  reviewLine(card,"p","进货 "+fmt(r.incoming)+"　晚盘 "+fmt(r.stock)+(r.usage==null?"":"　推算用量 "+fmt(r.usage)));
+  if(r.reason)reviewLine(card,"p",r.reason,"review-reason");
+  if(r.label)reviewLine(card,"p","填写说明　"+(dairyLabels[r.label]||"已标注"));
+  if(r.previous)reviewLine(card,"small",r.previous.date.slice(5)+" 结存 "+fmt(r.previous.stock)+"，期间登记进货共 "+fmt(r.intervalIncoming)+"。");
+  if(r.changes.length){
+    const steps=document.createElement("details");card.append(steps);
+    reviewLine(steps,"summary","查看 "+r.changes.length+" 次数量修改");
+    for(const c of r.changes) {
+      for(const [k,label,by] of [["incoming","进货",c.previousReceiptBy],["stock","晚盘",c.previousStockBy]]){
+        if(c.before[k]===c.after[k])continue;
+        reviewLine(steps,"p",label+" "+fmt(c.before[k])+" → "+fmt(c.after[k]));
+        if(by)reviewLine(steps,"small","原填　"+describe(by));
+        reviewLine(steps,"small","改数　"+describe(c.actor));
+      }
+    }
+  }
+  if(r.date){
+    const view=reviewLine(card,"button","查看当天记录","btn-ghost");
+    view.onclick=async()=>{
+      if(!reviewAllowed || view.disabled || saving)return;
+      const version=pageVersion;
+      view.disabled=true;view.textContent="正在读取当天记录…";
+      try {
+        if(await refreshCategory() && version===pageVersion && reviewAllowed)
+          openDayDetail(r.date,historyRowsByDate[r.date]||[]);
+      } catch(err) {
+        if(version===pageVersion && view.isConnected){
+          view.textContent="重新读取当天记录";view.disabled=false;
+          byId("reviewStatus").textContent=err.message;
+        }
+      }
+    };
+  }
+}
+function renderReview() {
+  if(!reviewData || !reviewAllowed)return;
+  const person=byId("reviewPerson").value, item=byId("reviewProduct").value;
+  const selected=reviewData.alerts.filter(r=>(!person||reviewAuthors(r).includes(person))&&(!item||sameId(r.itemId,item)));
+  const tabs=byId("reviewTabs"),list=byId("reviewList");
+  list.replaceChildren();tabs.replaceChildren();
+  for(const [key,title] of Object.entries(reviewStatusNames)){
+    const n=key==="all"?selected.length:selected.filter(r=>r.status===key).length;
+    const btn=reviewLine(tabs,"button",title+" "+n);
+    btn.setAttribute("aria-pressed",String(reviewFilter===key));
+    btn.onclick=()=>{reviewFilter=key;reviewLimit=10;renderReview();};
+  }
+  const rows=selected.filter(r=>reviewFilter==="all"||r.status===reviewFilter);
+  for(const r of rows.slice(0,reviewLimit))renderReviewEntry(list,r);
+  byId("reviewMore").hidden=rows.length<=reviewLimit;
+  if(!rows.length)reviewLine(list,"p","这个范围内没有符合条件的记录。","hint");
+}
+async function loadManagerReview(){
+  if(!reviewAllowed || !dairyEnabled() || !isManagerUp() || !currentStore)return;
+  const sequence=++reviewSequence, version=pageVersion;
+  const active=()=>version===pageVersion && sequence===reviewSequence && reviewAllowed;
+  const status=byId("reviewStatus"),button=byId("reviewReload");
+  clearReviewData();
+  byId("reviewBody").hidden=false;byId("reviewOpen").textContent="收起";
+  byId("reviewOpen").setAttribute("aria-expanded","true");
+  button.disabled=true;button.textContent="加载中…";status.textContent="正在核对盘点记录…";
+  try {
+    const r=await apiGet("managerReview",{categoryId:currentCategory.id,storeId:currentStore.id,days:Number(byId("reviewDays").value)});
+    if(!active())return;
+    reviewData=r;
+    status.textContent=r.since+" 至 "+r.until+" · 门店时间 "+r.asOf.slice(11)+" 更新";
+    const stats=byId("reviewStats");
+    const pending=r.alerts.filter(a=>a.status==="pending");
+    reviewLine(stats,"b",pending.length+" 项待核对，其中 "+pending.filter(a=>a.level>=2).length+" 项优先");
+    reviewLine(stats,"p","按提交时间检查 "+r.reviewed+" 项。晚间填写或隔天补录本身不算异常。");
+    reviewLine(stats,"small","按现有流水复算。署名取自记录，差额和改数都需要结合实盘判断。");
+    byId("reviewPerson").replaceChildren(new Option("全部填写人",""),...[...new Set(r.alerts.flatMap(reviewAuthors))].sort().map(n=>new Option(n,n)));
+    byId("reviewProduct").replaceChildren(new Option("全部商品",""),...[...new Map(r.alerts.map(a=>[a.itemId,a.name]))].map(([k,n])=>new Option(n,k)));
+    reviewFilter=pending.length?"pending":"all";reviewLimit=10;
+    byId("reviewContent").hidden=false;
+    renderReview();refreshDairyLearning();
+  } catch(err) {
+    if(!active())return;
+    clearReviewData();
+    status.textContent=err.message;
+  } finally {
+    if(active()){button.disabled=false;button.textContent="刷新报告";}
+  }
+}
+byId("reviewOpen").onclick=()=>byId("reviewBody").hidden?loadManagerReview():dismissReview(false);
+byId("reviewReload").onclick=loadManagerReview;
+byId("reviewDays").onchange=loadManagerReview;
+for (const id of ["reviewPerson","reviewProduct"])byId(id).onchange=()=>{reviewLimit=10;renderReview();};
+byId("reviewMore").onclick=()=>{reviewLimit+=10;renderReview();};
+window.addEventListener("pagehide",()=>dismissReview(false));
+document.addEventListener("visibilitychange",()=>{if(document.hidden && !byId("reviewBody").hidden)dismissReview(false);});
 const dairyPriorFlags = new Map();
 const dairyLabels = {
   verified:"已核实，属于正常波动", corrected:"之前填错了，已更正",
@@ -1390,7 +1578,7 @@ const dairyLabels = {
 const dairyMethod = ["近期中位数","同星期几加权","近七次趋势"];
 function refreshDairyLearning() {
   const box=byId("dairyLearning"), select=byId("dairyProduct");
-  box.hidden=!dairyEnabled() || !items.length;
+  box.hidden=!reviewAllowed || !reviewData || !dairyEnabled() || !items.length;
   if (box.hidden) return;
   const old=select.value;
   select.replaceChildren(...items.map(it=>new Option(it.name,String(it.id))));
@@ -1400,7 +1588,7 @@ function refreshDairyLearning() {
 function renderDairyEvidence() {
   const date=todayStr(), key=byId("dairyProduct").value;
   const item=items.find(it=>sameId(it.id,key));
-  if (!item || !dairyEnabled()) return;
+  if (!reviewAllowed || !reviewData || !item || !dairyEnabled()) return;
   const m=dairySnapshot(date).models.get(key), box=byId("dairyEvidence");
   const unit=item.unit||"件", day="周"+"日一二三四五六"[dairyWeekday(date)];
   const line=(text,tag="p")=>{
@@ -1495,7 +1683,8 @@ function dairySnapshot(date) {
     try { timelines.set(id,ledgerMath.timeline(rows,stockFieldId,incomingFieldId)); }
     catch { timelines.set(id,[]); } // 异常历史不参与跨商品建模，原有账务校验仍在。
   }
-  dairyCache={log:historyRowsByDate,date,timelines,models:dairyTrain(timelines,date)};
+  const hints=sharedDairyHints[date];
+  dairyCache={log:historyRowsByDate,date,timelines,models:hints?new Map(hints):dairyTrain(timelines,date)};
   return dairyCache;
 }
 function dairyContext(date,entries) {
@@ -1779,6 +1968,7 @@ function applyRoleUI() {
 }
 
 function showView(name) {
+  if (name !== "detail") dismissReview(false);
   if (["stores","login","categories"].includes(name)) {
     leaveCategory();
     if (name !== "categories") currentStore = null;
@@ -2262,7 +2452,10 @@ async function refreshCategory() {
   applySettlementCurrency(data.currency || "CNY");
   applyLog(data.log);
   categoryReady = true;
-  refreshDairyLearning();
+  dismissReview(true);
+  sharedDairyHints=data.dairyHints||{};
+  reviewAllowed=dairyEnabled() && isManagerUp() && data.canViewReview===true;
+  byId("managerReview").hidden=!reviewAllowed;
   byId("view-detail").inert = false;
   if (needRates) refreshExchangeRates();
   return true;
