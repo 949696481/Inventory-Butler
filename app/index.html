@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#1A1230">
 <script src="config.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
 <style>
   :root {
     --bg-deep: #FFFFFF;
@@ -619,9 +619,7 @@
         <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-dim);margin:8px 0 0;">
           <input type="checkbox" id="rememberUsernameCheck" style="width:auto;margin:0;"> 记住用户名
         </label>
-        <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-dim);margin:4px 0 8px;">
-          <input type="checkbox" id="autoLoginCheck" style="width:auto;margin:0;"> 自动登录
-        </label>
+
         <button class="btn-primary" id="loginBtn">登录</button>
         <div class="status-line" id="loginStatus"></div>
       </div>
@@ -944,11 +942,206 @@
 <button id="scrollTopBtn" aria-label="返回顶部" style="display:none;">↑</button>
 
 <script>
-// ---------- 状态(所有数据通过 Google Apps Script 后端读写,见 config.js 里的 API_BASE_URL) ----------
+// ---------- 状态(通过库存管家后端访问 Google 表格) ----------
 let stores = [];
 let currentStore = null;
 let categories = [];
 let currentCategory = null;
+let pageVersion = 0, requestVersion = 0, ratesVersion = 0;
+let categoryReady = false, saving = false, noteDraft = {};
+const byId = id => document.getElementById(id);
+const sameId = (a, b) => String(a) === String(b);
+const escaped = v => String(v ?? "").replace(/[&<>"']/g, x => ({
+  "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+})[x]);
+function invalidatePreview() {
+  lastComputed = null;
+  byId("resultCard").style.display = "none";
+}
+function leaveCategory() {
+  ++pageVersion;
+  ++requestVersion;
+  ++ratesVersion;
+  categoryReady = saving = false;
+  currentCategory = null;
+  exchangeRates = stockFieldId = incomingFieldId = editingEntry = null;
+  latestStockCheck = {};
+  historyRowsByDate = {};
+  noteLogByDate = {};
+  noteDraft = {};
+  todayInputs = {};
+  fields = [];
+  noteFields = [];
+  items = [];
+  invalidatePreview();
+  for (const id of ["entryTableBody","entryTableHead","noteEntryFields","stockSummary","entryTableSearchDropdown",
+    "stockSummarySearchDropdown","resultLines","summaryList","currentFieldsList","currentNoteFieldsList","manageList",
+    "saveStatus","directSaveStatus","ratesStatus","aiImportItemsStatus","importItemsStatus","editStatus"]) {
+    if (byId(id)) byId(id).replaceChildren();
+  }
+  for (const id of ["calcBtn","saveBtn","saveDirectBtn","saveEditBtn"]) byId(id).disabled = false;
+  byId("saveBtn").textContent = "保存记录";
+  byId("saveDirectBtn").textContent = "保存";
+  for (const id of ["stockSummaryCard","noteEntrySection","entryTableWrap","calcBtn","saveDirectBtn","currencyCard"]) {
+    byId(id).style.display = "none";
+  }
+  for (const id of ["entryTableSearchInput","stockSummarySearchInput","newItemName","newFieldName","newNoteFieldName"]) {
+    if (byId(id)) byId(id).value = "";
+  }
+  byId("todayEntryCard").inert = false;
+  byId("view-detail").inert = false;
+}
+function showSaveMessage(message, failure = false) {
+  const status = byId("directSaveStatus");
+  status.className = "status-line " + (failure ? "error" : "ok");
+  status.textContent = message;
+}
+let excelLoading;
+function ensureExcel() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  if (!excelLoading) excelLoading = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+    script.onload = () => window.XLSX ? resolve(window.XLSX) : script.onerror();
+    script.onerror = () => {
+      script.remove();
+      reject(new Error("Excel 组件加载失败，请联网后重试。"));
+    };
+    document.head.appendChild(script);
+  }).catch(err => { excelLoading = null; throw err; });
+  return excelLoading;
+}
+// BEGIN inventoryMath
+// 以下计算同时用于服务端保存、网页和桌面预览。按业务日期索引，不依赖表格物理顺序。
+function inventoryMath() {
+  function number(value) {
+    if (value == null || value === "") return null;
+    if ((typeof value !== "number" && typeof value !== "string") ||
+        !String(value).trim() || !Number.isFinite(Number(value))) throw new Error("请核对盘点、进货和单价，必须为有效数字。");
+    return Number(value);
+  }
+  // 先按十进制对齐再运算，最后才转回 Sheets 支持的数值。中途不四舍五入到分。
+  function decimal(value) {
+    const [mantissa, exp = "0"] = String(number(value) ?? 0).split("e");
+    const [whole, fraction = ""] = mantissa.split(".");
+    return [BigInt(whole + fraction), Number(exp) - fraction.length];
+  }
+  function result(digits, scale) {
+    return number(String(digits) + "e" + scale);
+  }
+  function add(...values) {
+    let total = 0n, scale = 0;
+    for (const v of values) {
+      const [n, e] = decimal(v);
+      const next = Math.min(scale, e);
+      total = total * 10n ** BigInt(scale - next) + n * 10n ** BigInt(e - next);
+      scale = next;
+    }
+    return result(total, scale);
+  }
+  function multiply(a, b) {
+    const [x, e] = decimal(a), [y, f] = decimal(b);
+    return result(x * y, e + f);
+  }
+  function round(value, digits = 2) {
+    const [n, e] = decimal(value);
+    if (e >= -digits) return number(value);
+    const divisor = 10n ** BigInt(-digits - e);
+    const magnitude = ((n < 0n ? -n : n) + divisor / 2n) / divisor;
+    return result(n < 0n ? -magnitude : magnitude, -digits);
+  }
+  function merge(old, inputs) {
+    const out = { ...old };
+    for (const [key, value] of Object.entries(inputs || {})) {
+      if (value !== undefined && value !== null && value !== "") out[key] = value;
+    }
+    return out;
+  }
+  function timeline(records, stockId, incId) {
+    const seen = new Set();
+    return records.map(r => {
+      if (seen.has(r.date)) throw new Error("同一物品有重复日期，请先核对原记录。");
+      seen.add(r.date);
+      return { ...r, stock: stockId == null ? null : number(r.values[stockId]),
+        incoming: incId == null ? null : number(r.values[incId]) };
+    }).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  }
+  function historicalPrice(record, fallback) {
+    if (record?.usage != null && record.usage !== 0 && record.cost != null) {
+      return Number((record.cost / record.usage).toPrecision(15));
+    }
+    return number(fallback);
+  }
+  function latest(records) {
+    let total = null;
+    for (const r of records) {
+      if (r.stock !== null) total = r.stock;
+      else if (total !== null && r.incoming !== null) total = add(total, r.incoming);
+    }
+    return total;
+  }
+  function calculate(records, date, inputs, stockId, incId, totalStock, price, deleting = false) {
+    const existingRowIndex = records.findIndex(r => r.date === date);
+    const old = records[existingRowIndex];
+    const values = merge(old?.values, inputs);
+    const [row] = timeline([{ date, values }], stockId, incId);
+    const { stock, incoming } = row;
+    const result = { values, stock, incoming, usage: null, cost: null, next: null, total: undefined };
+    if (stockId == null) return result;
+
+    const previous = records.filter(r => r.date < date);
+    const after = records.filter(r => r.date > date);
+    const isLatestForItem = after.length === 0;
+    const next = after.find(r => r.stock !== null);
+    const prior = latest(previous);
+    const current = number(totalStock);
+    const priceAtDate = historicalPrice(old, price);
+    if (!deleting && stock !== null) {
+      let base = prior;
+      if (base === null && isLatestForItem && existingRowIndex === -1) {
+        base = current;
+      } else if (base === null && old?.stock != null && old.usage != null) {
+        // 同日更正首笔盘点，反推原有基准，绝不把当天已更新的总库存当作前一天的值。
+        base = add(old.usage, old.stock, -(old.incoming ?? 0));
+      }
+      if (base !== null) {
+        result.usage = add(base, incoming, -stock);
+        if (priceAtDate !== null) result.cost = multiply(result.usage, priceAtDate);
+      }
+    }
+    const stockChanged = (old?.stock ?? null) !== (deleting ? null : stock);
+    const incomingChanged = (old?.incoming ?? 0) !== (deleting ? 0 : incoming ?? 0);
+    if (!stockChanged && !incomingChanged) return result;
+
+    if (next) {
+      // 最近一次之后的盘点就是界限，不能再影响更新的总库存。
+      let base = deleting ? prior : stock ?? (prior === null ? null : add(prior, incoming));
+      if (base !== null) {
+        for (const r of after) {
+          base = add(base, r.incoming);
+          if (r === next) break;
+        }
+      }
+      const usage = base === null ? null : add(base, -next.stock);
+      const unitPrice = historicalPrice(next, price);
+      result.next = { index: next.index, usage, cost: usage === null || unitPrice === null ? null : multiply(usage, unitPrice) };
+    } else if (!deleting && stock !== null) {
+      if (stockChanged) result.total = latest([row, ...after]);
+    } else if (deleting && old?.stock != null) {
+      const base = prior ?? (old.usage == null ? null : add(old.usage, old.stock, -(old.incoming ?? 0)));
+      result.total = base === null ? null : latest([{ stock: base }, ...after]);
+    } else if (incomingChanged) {
+      // 无后续盘点时只加差额，保留手工修改总库存后的偏移。0 是更正，空白是沿用。
+      const delta = add(deleting ? 0 : incoming, -(old?.incoming ?? 0));
+      const base = current ?? latest(records);
+      if (base !== null || (!deleting && !old?.incoming)) result.total = add(base, delta);
+    }
+    return result;
+  }
+  return { add, multiply, round, number, timeline, latest, calculate, merge };
+}
+const ledgerMath = inventoryMath();
+// END inventoryMath
 let items = [];
 let fields = [];              // 这个分类当前配置的录入字段 [{id,name,type,role}]
 let stockFieldId = null;      // fields 里 role==="stock_check" 的那个字段 id(可能没有)
@@ -981,7 +1174,7 @@ const ROLE_LABELS = { admin: "管理员", manager: "经理", shift_leader: "班�
 function myRoleAtCurrentStore() {
   if (!currentUser || currentUser.role === "admin") return currentUser ? currentUser.role : null;
   if (!currentStore) return null;
-  const s = (currentUser.stores || []).find(s => s.id === currentStore.id);
+  const s = (currentUser.stores || []).find(s => sameId(s.id, currentStore.id));
   return s ? s.role : null;
 }
 function myLevel() { return ROLE_LEVELS[myRoleAtCurrentStore()] || 0; }
@@ -994,7 +1187,7 @@ const isShiftLeaderUp = () => myLevel() >= ROLE_LEVELS.shift_leader;
 const myEditorName = () => !!currentUser && (currentUser.displayName || currentUser.username);
 
 // ---------- 后端调用(text/plain 发 POST 是为了躲开 CORS 预检,跟 google-apps-script.gs 的注释对应) ----------
-const SESSION_KEY = "inv_session_v1";
+const SESSION_KEY = "inventory_butler_session_v2";
 
 function saveSession(token, user) {
   authToken = token;
@@ -1038,6 +1231,7 @@ function friendlyErrorMessage(raw) {
 }
 
 async function apiGet(action, params) {
+  const token = authToken;
   const url = new URL(API_BASE_URL);
   url.searchParams.set("action", action);
   if (authToken) url.searchParams.set("token", authToken);
@@ -1051,7 +1245,7 @@ async function apiGet(action, params) {
   } catch (e) {
     throw new Error("网络不太稳定,请检查网络后重试。");
   }
-  if (data.error) { handleAuthError(data.error); throw new Error(friendlyErrorMessage(data.error)); }
+  if (data.error) { if (token === authToken) handleAuthError(data.error); throw new Error(friendlyErrorMessage(data.error)); }
   return data;
 }
 
@@ -1068,7 +1262,7 @@ async function apiPost(action, payload) {
   } catch (e) {
     throw new Error("网络不太稳定,请检查网络后重试。");
   }
-  if (data.error) { handleAuthError(data.error); throw new Error(friendlyErrorMessage(data.error)); }
+  if (data.error) { if (body.token === authToken) handleAuthError(data.error); throw new Error(friendlyErrorMessage(data.error)); }
   return data;
 }
 
@@ -1145,6 +1339,10 @@ function applyRoleUI() {
 }
 
 function showView(name) {
+  if (["stores","login","categories"].includes(name)) {
+    leaveCategory();
+    if (name !== "categories") currentStore = null;
+  }
   if (currentViewName && currentViewName !== name) savedScrollY[currentViewName] = window.scrollY;
   document.querySelectorAll(".view").forEach(v => v.style.display = "none");
   document.getElementById("view-" + name).style.display = "block";
@@ -1222,8 +1420,7 @@ document.getElementById("backBtn").addEventListener("click", () => {
     showView("detail");
   } else if (document.getElementById("view-day-detail").style.display !== "none") {
     showView("detail");
-    loadItemsAndStock();
-    loadHistory();
+    refreshCategory().catch(err => showSaveMessage(err.message, true));
   } else if (document.getElementById("view-detail").style.display !== "none") {
     showView("categories");
     loadCategories();
@@ -1257,21 +1454,23 @@ document.getElementById("accountsBtn").addEventListener("click", () => {
 });
 
 document.getElementById("logoutBtn").addEventListener("click", async () => {
-  try { await apiPost("logout", {}); } catch (e) { /* token 可能已经过期,忽略 */ }
+  leaveCategory();
+  const done = apiPost("logout", {}).catch(() => {});
   clearSession();
+  await done;
   currentStore = null;
   document.getElementById("loginUsername").value = "";
   document.getElementById("loginPassword").value = "";
-  // 主动退出登录就该真的退出——"自动登录"如果不清掉,下次一打开又直接
-  // 进去了,等于退出没生效。"记住用户名"留着没关系,不影响"已退出"这件事。
-  localStorage.removeItem(AUTOLOGIN_KEY);
   showView("login");
   await initLoginView();
 });
 
 // ---------- 门店选择 ----------
 async function loadStores() {
-  stores = (await apiGet("listStores", {})).stores;
+  const version = pageVersion;
+  const data = await apiGet("listStores", {});
+  if (version !== pageVersion) return;
+  stores = data.stores;
   renderStoreTiles();
 }
 
@@ -1288,7 +1487,7 @@ function renderStoreTiles() {
     tile.innerHTML = `
       ${manageMode ? '<button class="tile-del">×</button>' : ""}
       <div class="tile-avatar" style="background:${avatarColor(s.id)};">${initial}</div>
-      <div class="tile-name">${s.name}</div>
+      <div class="tile-name">${escaped(s.name)}</div>
     `;
     tile.addEventListener("click", () => { if (!manageMode) selectStore(s); });
     if (manageMode) {
@@ -1300,9 +1499,12 @@ function renderStoreTiles() {
 }
 
 async function deleteStore(id) {
+  const version = pageVersion;
   if (!confirm("删除这个门店?此操作会删除这个门店的所有分类/物品/记录数据,且无法恢复。")) return;
   await apiPost("deleteStore", { storeId: id });
+  if (version !== pageVersion) return;
   stores = (await apiGet("listStores", {})).stores;
+  if (version !== pageVersion) return;
   renderStoreTiles();
 }
 
@@ -1313,29 +1515,37 @@ async function selectStore(store) {
 }
 
 document.getElementById("saveStoreBtn").addEventListener("click", async () => {
+  const version = pageVersion;
   const name = document.getElementById("newStoreName").value.trim();
   const statusEl = document.getElementById("storeFormStatus");
   if (!name) { statusEl.className = "status-line error"; statusEl.textContent = "请输入门店名称"; return; }
   try {
     await apiPost("createStore", { name });
+    if (version !== pageVersion) return;
     document.getElementById("newStoreName").value = "";
     statusEl.className = "status-line"; statusEl.textContent = "";
     stores = (await apiGet("listStores", {})).stores;
+    if (version !== pageVersion) return;
     renderStoreTiles();
   } catch (err) {
+    if (version !== pageVersion) return;
     statusEl.className = "status-line error"; statusEl.textContent = "保存失败: " + err.message;
   }
 });
 
 // ---------- 分类选择 ----------
 async function loadCategories() {
-  const el = document.getElementById("categoryTiles");
-  el.innerHTML = `<div class="empty">加载中…</div>`;
+  const version = pageVersion, request = ++requestVersion;
+  const el = byId("categoryTiles");
+  categories = [];
+  el.textContent = "加载中…";
   try {
-    categories = (await apiGet("listCategories", { storeId: currentStore.id })).categories;
+    const data = await apiGet("listCategories", { storeId: currentStore.id });
+    if (version !== pageVersion || request !== requestVersion) return;
+    categories = data.categories;
     renderCategoryTiles();
   } catch (err) {
-    el.innerHTML = `<div class="empty">加载失败: ${err.message}</div>`;
+    if (version === pageVersion && request === requestVersion) el.textContent = "加载失败：" + err.message;
   }
 }
 
@@ -1352,7 +1562,7 @@ function renderCategoryTiles() {
     tile.innerHTML = `
       ${manageMode ? '<button class="tile-del">×</button>' : ""}
       <div class="tile-avatar" style="background:${avatarColor(c.id)};">${initial}</div>
-      <div class="tile-name">${c.name}</div>
+      <div class="tile-name">${escaped(c.name)}</div>
     `;
     tile.addEventListener("click", () => { if (!manageMode) selectCategory(c); });
     if (manageMode) {
@@ -1364,29 +1574,36 @@ function renderCategoryTiles() {
 }
 
 document.getElementById("saveCategoryBtn").addEventListener("click", async () => {
+  const version = pageVersion;
   const name = document.getElementById("newCategoryName").value.trim();
   const statusEl = document.getElementById("categoryFormStatus");
   if (!name) { statusEl.className = "status-line error"; statusEl.textContent = "请输入分类名称"; return; }
   statusEl.className = "status-line"; statusEl.textContent = "保存中…";
   try {
     await apiPost("createCategory", { storeId: currentStore.id, name });
+    if (version !== pageVersion) return;
     document.getElementById("newCategoryName").value = "";
     statusEl.textContent = "";
     categories = (await apiGet("listCategories", { storeId: currentStore.id })).categories;
+    if (version !== pageVersion) return;
     renderCategoryTiles();
   } catch (err) {
+    if (version !== pageVersion) return;
     statusEl.className = "status-line error"; statusEl.textContent = "保存失败: " + err.message;
   }
 });
 
 async function deleteCategory(categoryId) {
+  const version = pageVersion;
   const cat = categories.find(c => c.id === categoryId);
   const name = cat ? cat.name : "";
   const typed = prompt(`删除分类会连同它的所有字段/物品/历史记录一起删除,且无法恢复。\n确定要删除"${name}"吗?请输入分类名称确认:`);
   if (typed === null) return;
   if (typed !== name) { alert("输入的名称不匹配,已取消删除"); return; }
   await apiPost("deleteCategory", { categoryId });
+  if (version !== pageVersion) return;
   categories = (await apiGet("listCategories", { storeId: currentStore.id })).categories;
+  if (version !== pageVersion) return;
   renderCategoryTiles();
 }
 
@@ -1419,31 +1636,24 @@ function safeSheetName(name, used) {
   return n;
 }
 
-async function buildMonthlyCategorySheet(cat, startStr, endStr, monthLabel) {
-  const today = new Date();
-  const [sy, sm] = startStr.split("-").map(Number);
-  const days = Math.ceil((today - new Date(sy, sm - 1, 1)) / 86400000) + 2;
-  const [itemsData, currency, logRows] = await Promise.all([
-    apiGet("listItems", { categoryId: cat.id }),
-    apiGet("getSettlementCurrency", { categoryId: cat.id }).then(r => r.currency || "CNY"),
-    apiGet("getLog", { categoryId: cat.id, days }).then(r => r.log || []),
-  ]);
-  const catItems = itemsData.items || [];
+async function buildMonthlyCategorySheet(cat, startStr, endStr, monthLabel, storeName, ratesByBase) {
+  const currency = cat.settlementCurrency || "CNY", catItems = cat.items || [], logRows = cat.log || [];
 
   const totals = {};
   (logRows).forEach(r => {
     if (r.date < startStr || r.date > endStr) return;
     if (r.usage === null || r.usage === undefined) return;
     if (!totals[r.itemId]) totals[r.itemId] = { name: r.itemName, usage: 0, costs: [] };
-    totals[r.itemId].usage += Number(r.usage);
+    totals[r.itemId].usage = ledgerMath.add(totals[r.itemId].usage, r.usage);
     if (r.cost !== null && r.cost !== undefined) totals[r.itemId].costs.push(Number(r.cost));
+    else totals[r.itemId].missing = true;
   });
 
   // 已删除的物品拿不到它自己的币种:同分类现有物品都是同一种币种就按那个算
   // (店内库存这种全是 CNY 进价的分类),混着几种币种没法猜,返回 null 标"未换算"
   const catCurrencies = [...new Set(catItems.map(it => it.currency || currency))];
   const currencyOf = (id) => {
-    const it = catItems.find(x => x.id === id);
+    const it = catItems.find(x => sameId(x.id, id));
     if (it) return it.currency || currency;
     return catCurrencies.length === 1 ? catCurrencies[0] : null;
   };
@@ -1452,46 +1662,52 @@ async function buildMonthlyCategorySheet(cat, startStr, endStr, monthLabel) {
   let rates = null;
   const needsRates = Object.keys(totals).some(id => { const c = currencyOf(id); return c && c !== currency; });
   if (needsRates) {
-    try { rates = (await apiGet("getExchangeRates", { base: currency })).rates; } catch (e) { rates = null; }
+    if (!ratesByBase.has(currency)) ratesByBase.set(currency,
+      apiGet("getExchangeRates", { base: currency }).then(r => r.rates).catch(() => null));
+    rates = await ratesByBase.get(currency);
   }
 
   // 先按物品列表原有顺序,已删除但这个月有记录的物品排在最后
   const orderedIds = catItems.map(it => it.id).filter(id => totals[id])
-    .concat(Object.keys(totals).filter(id => !catItems.some(it => it.id === id)));
+    .concat(Object.keys(totals).filter(id => !catItems.some(it => sameId(it.id, id))));
 
   const aoa = [
-    [`${currentStore.name} ${monthLabel} 消耗表 — ${cat.name}`],
+    [`${storeName} ${monthLabel} 消耗表 — ${cat.name}`],
     ["品名", "规格", "数量", `总价格(${currency})`],
   ];
   let grandTotal = 0;
   let hasUnconverted = false;
   orderedIds.forEach(id => {
     const t = totals[id];
-    if (Math.abs(t.usage) < 1e-9) return;
-    const it = catItems.find(x => x.id === id);
+    if (t.usage === 0 && !t.missing && t.costs.every(v => v === 0)) return;
+    const it = catItems.find(x => sameId(x.id, id));
     const itemCurrency = currencyOf(id);
-    const rawCost = t.costs.reduce((a, b) => a + b, 0);
+    const rawCost = t.costs.reduce((a, b) => ledgerMath.add(a, b), 0);
     let priceCell;
-    if (!itemCurrency) {
-      priceCell = `${rawCost.toFixed(2)}(币种未知,未换算)`;
+    if (t.missing) {
+      priceCell = "金额待核对";
+      hasUnconverted = true;
+    } else if (!itemCurrency) {
+      priceCell = `${ledgerMath.round(rawCost).toFixed(2)}(币种未知,未换算)`;
       hasUnconverted = true;
     } else if (itemCurrency === currency) {
-      priceCell = Math.round(rawCost * 100) / 100;
-      grandTotal += rawCost;
+      priceCell = ledgerMath.round(rawCost);
+      grandTotal = ledgerMath.add(grandTotal, rawCost);
     } else if (rates && rates[itemCurrency]) {
       const v = rawCost / rates[itemCurrency];
-      priceCell = Math.round(v * 100) / 100;
-      grandTotal += v;
+      priceCell = ledgerMath.round(v);
+      grandTotal = ledgerMath.add(grandTotal, v);
     } else {
-      priceCell = `${currencySymbol(itemCurrency)}${rawCost.toFixed(2)}(未换算)`;
+      priceCell = `${currencySymbol(itemCurrency)}${ledgerMath.round(rawCost).toFixed(2)}(未换算)`;
       hasUnconverted = true;
     }
-    aoa.push([it ? it.name : `${t.name}(已删除)`, it ? it.unit : "", Math.round(t.usage * 100) / 100, priceCell]);
+    aoa.push([it ? it.name : `${t.name}(已删除)`, it ? it.unit : "", ledgerMath.round(t.usage), priceCell]);
   });
   const itemRowCount = aoa.length - 2;
   if (itemRowCount === 0) aoa.push(["这个月没有消耗记录"]);
-  else aoa.push(["合计", "", "", Math.round(grandTotal * 100) / 100]);
-  if (hasUnconverted) aoa.push(["注:标「未换算」的金额(汇率获取失败,或已删除物品的币种未知)没有计入合计"]);
+  else if (!hasUnconverted) aoa.push(["合计", "", "", ledgerMath.round(grandTotal)]);
+  else aoa.push(["可换算小计", "", "", ledgerMath.round(grandTotal)]);
+  if (hasUnconverted) aoa.push(["有金额未换算或待核对，未计入小计"]);
 
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws["!cols"] = [{ wch: 34 }, { wch: 10 }, { wch: 10 }, { wch: 16 }];
@@ -1515,13 +1731,21 @@ document.getElementById("monthlyExportBtn").addEventListener("click", async () =
   statusEl.className = "status-line";
   statusEl.textContent = "正在汇总各分类的消耗数据…";
   try {
-    const cats = (await apiGet("listCategories", { storeId: currentStore.id })).categories || [];
+    const store = { ...currentStore }, version = pageVersion;
+    const [data] = await Promise.all([apiGet("monthlyReport", { storeId: store.id, month: monthValue }), ensureExcel()]);
+    const cats = data.categories || [];
+    if (version !== pageVersion) return;
     if (cats.length === 0) throw new Error("这个门店还没有分类");
-    const sheets = await Promise.all(cats.map(c => buildMonthlyCategorySheet(c, startStr, endStr, monthLabel)));
+    const ratesByBase = new Map(), sheets = [];
+    for (let i = 0; i < cats.length; i += 2) {
+      sheets.push(...await Promise.all(cats.slice(i, i + 2).map(c =>
+        buildMonthlyCategorySheet(c, startStr, endStr, monthLabel, store.name, ratesByBase))));
+      if (version !== pageVersion) return;
+    }
     const wb = XLSX.utils.book_new();
     const used = new Set();
     cats.forEach((c, i) => XLSX.utils.book_append_sheet(wb, sheets[i], safeSheetName(c.name, used)));
-    XLSX.writeFile(wb, `${currentStore.name}_${monthLabel}消耗表.xlsx`.replace(/[\\\/:*?"<>|]/g, "_"));
+    XLSX.writeFile(wb, `${store.name}_${monthLabel}消耗表.xlsx`.replace(/[\\\/:*?"<>|]/g, "_"));
     statusEl.className = "status-line ok";
     statusEl.textContent = `已导出 ${monthLabel} 消耗表(${cats.length} 个分类)`;
   } catch (err) {
@@ -1534,8 +1758,13 @@ document.getElementById("monthlyExportBtn").addEventListener("click", async () =
 });
 
 async function selectCategory(cat) {
+  leaveCategory();
+  const version = pageVersion;
   currentCategory = cat;
   showView("detail");
+  byId("view-detail").inert = true;
+  byId("noItemsHint").style.display = "block";
+  byId("noItemsHint").textContent = "正在加载库存…";
   document.getElementById("dateLabel").textContent = "今天 " + todayStr();
   document.getElementById("resultCard").style.display = "none";
   document.getElementById("editEntryCard").style.display = "none";
@@ -1568,44 +1797,38 @@ async function selectCategory(cat) {
   const calendarGrid = document.getElementById("calendarGrid");
   calendarGrid.innerHTML = `<div class="empty" style="grid-column:1/-1;">加载中…</div>`;
 
-  // 六个请求同时发出去,不再一个个排队等——每个请求都要真的连一次 Google
-  // Apps Script,顺序等的话延迟是六个加起来,并发之后只等最慢的那一个。
-  // 拿到数据以后再按"字段 -> 物品 -> 结算货币 -> 历史记录"这个依赖顺序渲染
-  // (物品表格要用到字段列表,历史记录金额换算要用到结算货币)。
-  const [fieldsResult, itemsResult, currencyResult, logResult, noteFieldsResult, noteLogResult] = await Promise.allSettled([
-    fetchFields(cat.id),
-    fetchItemsAndStock(cat.id),
-    fetchSettlementCurrency(cat.id),
-    fetchLog(cat.id, ALL_HISTORY_DAYS),
-    fetchNoteFields(cat.id),
-    fetchNoteLog(cat.id, ALL_HISTORY_DAYS),
-  ]);
-
-  applyFields(fieldsResult.status === "fulfilled" ? fieldsResult.value : []);
-  applyNoteFields(noteFieldsResult.status === "fulfilled" ? noteFieldsResult.value : []);
-  applyNoteLog(noteLogResult.status === "fulfilled" ? noteLogResult.value : []);
-
-  if (itemsResult.status === "fulfilled") {
-    applyItemsAndStock(itemsResult.value);
-  } else {
-    document.getElementById("noItemsHint").style.display = "block";
-    document.getElementById("noItemsHint").textContent = "无法加载物品列表: " + itemsResult.reason.message;
+  try {
+    await refreshCategory();
+  } catch (err) {
+    if (version !== pageVersion) return;
+    byId("noItemsHint").textContent = "加载失败，请返回重试。" + err.message;
+    calendarGrid.textContent = "未能加载记录";
   }
+}
 
-  applySettlementCurrency(currencyResult.status === "fulfilled" ? currencyResult.value : "CNY");
-  refreshExchangeRates(); // 汇率单独异步刷新,不阻塞录入/保存这些核心功能先显示出来
-
-  if (logResult.status === "fulfilled") {
-    applyLog(logResult.value);
-  } else {
-    calendarGrid.innerHTML = `<div class="empty" style="grid-column:1/-1;">加载失败: ${logResult.reason.message}</div>`;
-  }
+async function refreshCategory() {
+  if (!currentCategory) return false;
+  const version = pageVersion, request = ++requestVersion;
+  const data = await apiGet("categorySnapshot", { categoryId: currentCategory.id });
+  if (version !== pageVersion || request !== requestVersion) return false;
+  const needRates = !categoryReady || data.currency !== settlementCurrency || !exchangeRates;
+  if (needRates) exchangeRates = null;
+  invalidatePreview();
+  applyFields(data.fields);
+  applyNoteFields(data.noteFields);
+  applyNoteLog(data.noteLog);
+  byId("noItemsHint").textContent = "还没有物品";
+  applyItemsAndStock(data);
+  applySettlementCurrency(data.currency || "CNY");
+  applyLog(data.log);
+  categoryReady = true;
+  byId("view-detail").inert = false;
+  if (needRates) refreshExchangeRates();
+  return true;
 }
 
 // ---------- 结算货币 + 实时汇率 ----------
-async function fetchSettlementCurrency(categoryId) {
-  return (await apiGet("getSettlementCurrency", { categoryId })).currency;
-}
+
 
 function applySettlementCurrency(currency) {
   settlementCurrency = currency;
@@ -1615,42 +1838,71 @@ function applySettlementCurrency(currency) {
   document.getElementById("currencyCard").style.display = items.length > 0 ? "block" : "none";
 }
 
-async function loadSettlementCurrency() {
-  applySettlementCurrency(await fetchSettlementCurrency(currentCategory.id));
-  await refreshExchangeRates();
-}
-
 async function refreshExchangeRates() {
-  const statusEl = document.getElementById("ratesStatus");
+  const version = pageVersion, request = ++ratesVersion, base = settlementCurrency;
+  const valid = () => version === pageVersion && request === ratesVersion && base === settlementCurrency;
+  const statusEl = byId("ratesStatus");
+  exchangeRates = null;
+  if (items.every(it => !it.currency || it.currency === base)) {
+    statusEl.className = "status-line";
+    statusEl.textContent = "本分类无需换算";
+    ratesError = "";
+    renderSummary();
+    if (!saving) renderResultIfOpen();
+    return;
+  }
   statusEl.className = "status-line";
-  statusEl.textContent = "获取实时汇率中…";
+  statusEl.textContent = "获取汇率中…";
   try {
-    const data = await apiGet("getExchangeRates", { base: settlementCurrency });
+    const data = await apiGet("getExchangeRates", { base });
+    if (!valid()) return;
+    if (!data.rates || !Object.keys(data.rates).length) throw new Error("暂无可用汇率");
     exchangeRates = data;
     ratesError = "";
     statusEl.className = "status-line ok";
-    statusEl.textContent = `汇率更新于 ${data.date}(实时获取,每次都重新拉取,不会一直用旧汇率)`;
+    statusEl.textContent = "汇率更新于 " + data.date;
   } catch (err) {
-    exchangeRates = null;
-    ratesError = "汇率获取失败(可能没联网): " + err.message;
+    if (!valid()) return;
+    ratesError = "汇率获取失败：" + err.message;
     statusEl.className = "status-line error";
     statusEl.textContent = ratesError;
   }
-  renderResultIfOpen();
+  renderSummary();
+  if (!saving) renderResultIfOpen();
+  if (currentViewName === "incoming-summary" && summaryRangeStart) {
+    renderIncomingSummary(summaryRangeStart, summaryRangeEnd || summaryRangeStart);
+  }
+  if (currentViewName === "day-detail" && !editingEntry && currentDayDetailDate) {
+    openDayDetail(currentDayDetailDate, historyRowsByDate[currentDayDetailDate] || []);
+  }
 }
 
-document.getElementById("settlementCurrencySelect").addEventListener("change", async (e) => {
-  settlementCurrency = e.target.value;
-  await apiPost("setSettlementCurrency", { categoryId: currentCategory.id, currency: settlementCurrency });
-  await refreshExchangeRates();
-  await loadHistory();
+byId("settlementCurrencySelect").addEventListener("change", async e => {
+  const version = pageVersion, currency = e.target.value;
+  e.target.disabled = true;
+  try {
+    await apiPost("setSettlementCurrency", { categoryId: currentCategory.id, currency });
+    if (version !== pageVersion) return;
+    settlementCurrency = currency;
+    exchangeRates = null;
+    renderSummary();
+    renderResultIfOpen();
+    await refreshExchangeRates();
+  } catch (err) {
+    if (version !== pageVersion) return;
+    e.target.value = settlementCurrency;
+    byId("ratesStatus").textContent = "修改失败：" + err.message;
+  } finally {
+    if (version === pageVersion) applyRoleUI();
+  }
 });
 
 // 把某个物品的金额(在它自己的采购货币里)换算成当前结算货币。
 // 换不了(没有汇率数据/找不到这个货币)就原样返回,并标一个 "?"。
 function convertAmount(amount, itemCurrency) {
   if (amount === null || amount === undefined) return null;
-  if (!itemCurrency || itemCurrency === settlementCurrency) return { value: amount, ok: true };
+  if (!itemCurrency) return { value: amount, ok: false, sourceCurrency: null };
+  if (itemCurrency === settlementCurrency) return { value: amount, ok: true };
   if (!exchangeRates || !exchangeRates.rates) return { value: amount, ok: false, sourceCurrency: itemCurrency };
   const rate = itemCurrency === settlementCurrency ? 1 : exchangeRates.rates[itemCurrency];
   if (!rate) return { value: amount, ok: false, sourceCurrency: itemCurrency };
@@ -1660,8 +1912,8 @@ function convertAmount(amount, itemCurrency) {
 function formatConverted(amount, itemCurrency) {
   const c = convertAmount(amount, itemCurrency);
   if (c === null) return "";
-  if (!c.ok) return `${currencySymbol(c.sourceCurrency)}${amount.toFixed(2)}(未换算)`;
-  return `${currencySymbol(settlementCurrency)}${c.value.toFixed(2)}`;
+  if (!c.ok) return `${c.sourceCurrency ? currencySymbol(c.sourceCurrency) : ""}${ledgerMath.round(amount).toFixed(2)}(${c.sourceCurrency ? "未换算" : "币种未知"})`;
+  return `${currencySymbol(settlementCurrency)}${ledgerMath.round(c.value).toFixed(2)}`;
 }
 
 function renderResultIfOpen() {
@@ -1671,9 +1923,7 @@ function renderResultIfOpen() {
 }
 
 // ---------- 分类详情:字段管理 ----------
-async function fetchFields(categoryId) {
-  return (await apiGet("listFields", { categoryId })).fields;
-}
+
 
 function applyFields(newFields) {
   fields = newFields;
@@ -1682,9 +1932,7 @@ function applyFields(newFields) {
   updateFieldRoleOptions();
 }
 
-async function loadFields() {
-  applyFields(await fetchFields(currentCategory.id));
-}
+
 
 // 库存盘点/进货量每个分类只能有一个:已经存在的话,直接把对应选项禁用掉,
 // 而不是等用户选完了再报错——防呆比报错更直接。
@@ -1711,7 +1959,7 @@ function renderFieldsManageList() {
     const div = document.createElement("div");
     div.className = "row";
     div.innerHTML = `
-      <div class="name">${f.name} <small>${f.type === "number" ? "数字" : "文字"} · ${roleLabel[f.role] || "普通字段"}</small></div>
+      <div class="name">${escaped(f.name)} <small>${f.type === "number" ? "数字" : "文字"} · ${roleLabel[f.role] || "普通字段"}</small></div>
       <div class="field-row-actions">
         <button data-action="up" ${idx === 0 ? "disabled" : ""}>↑</button>
         <button data-action="down" ${idx === fields.length - 1 ? "disabled" : ""}>↓</button>
@@ -1726,20 +1974,24 @@ function renderFieldsManageList() {
 }
 
 async function moveField(fieldId, direction) {
-  const idx = fields.findIndex(f => f.id === fieldId);
+  const version = pageVersion;
+  const idx = fields.findIndex(f => sameId(f.id, fieldId));
+  if (idx < 0) return;
   const newIdx = idx + direction;
   if (newIdx < 0 || newIdx >= fields.length) return;
   const ids = fields.map(f => f.id);
   const tmp = ids[idx]; ids[idx] = ids[newIdx]; ids[newIdx] = tmp;
   await apiPost("reorderFields", { categoryId: currentCategory.id, fieldIds: ids });
-  await loadFields();
+  if (version !== pageVersion) return;
+
   await loadItemsAndStock();
 }
 
 async function deleteField(fieldId) {
+  const version = pageVersion;
   if (!confirm("删除这个字段?历史记录里这个字段的数据不会再显示,但不会真的清掉。")) return;
   await apiPost("deleteField", { categoryId: currentCategory.id, fieldId });
-  await loadFields();
+  if (version !== pageVersion) return;
   await loadItemsAndStock();
 }
 
@@ -1750,6 +2002,7 @@ document.getElementById("manageFieldsBtn").addEventListener("click", () => {
 });
 
 document.getElementById("addFieldBtn").addEventListener("click", async () => {
+  const version = pageVersion;
   const name = document.getElementById("newFieldName").value.trim();
   const type = document.getElementById("newFieldType").value;
   const role = document.getElementById("newFieldRole").value;
@@ -1757,20 +2010,20 @@ document.getElementById("addFieldBtn").addEventListener("click", async () => {
   if (!name) { statusEl.className = "status-line error"; statusEl.textContent = "请输入字段名称"; return; }
   try {
     await apiPost("addField", { categoryId: currentCategory.id, name, fieldType: type, role });
+    if (version !== pageVersion) return;
     document.getElementById("newFieldName").value = "";
     statusEl.className = "status-line"; statusEl.textContent = "";
-    await loadFields();
+
     await loadItemsAndStock();
   } catch (err) {
+    if (version !== pageVersion) return;
     statusEl.className = "status-line error"; statusEl.textContent = "添加失败: " + err.message;
   }
 });
 
 // ---------- 自定义日级条目(跟物品无关,一天一份自由文本,比如"当日营业额"/
 // "应到货备注")。管理入口在"物品设置"卡片里,渲染在"今天的记录"表格上方。----------
-async function fetchNoteFields(categoryId) {
-  return (await apiGet("listNoteFields", { categoryId })).noteFields;
-}
+
 
 function applyNoteFields(newNoteFields) {
   noteFields = newNoteFields;
@@ -1778,13 +2031,9 @@ function applyNoteFields(newNoteFields) {
   renderNoteEntrySection();
 }
 
-async function loadNoteFields() {
-  applyNoteFields(await fetchNoteFields(currentCategory.id));
-}
 
-async function fetchNoteLog(categoryId, days) {
-  return (await apiGet("getNoteLog", { categoryId, days })).noteLog;
-}
+
+
 
 function applyNoteLog(rows) {
   noteLogByDate = {};
@@ -1794,9 +2043,7 @@ function applyNoteLog(rows) {
   renderNoteEntrySection(); // 拿到数据后重新渲染,把"今天已经存过的值"预填进输入框
 }
 
-async function loadNoteLog() {
-  applyNoteLog(await fetchNoteLog(currentCategory.id, ALL_HISTORY_DAYS));
-}
+
 
 function renderNoteFieldsManageList() {
   const el = document.getElementById("currentNoteFieldsList");
@@ -1804,33 +2051,37 @@ function renderNoteFieldsManageList() {
   noteFields.forEach(f => {
     const div = document.createElement("div");
     div.className = "row";
-    div.innerHTML = `<div class="name">${f.name}</div><button class="btn-ghost" data-action="del">删除</button>`;
+    div.innerHTML = `<div class="name">${escaped(f.name)}</div><button class="btn-ghost" data-action="del">删除</button>`;
     div.querySelector('[data-action="del"]').addEventListener("click", () => deleteNoteFieldHandler(f.id));
     el.appendChild(div);
   });
 }
 
 async function deleteNoteFieldHandler(noteId) {
+  const version = pageVersion;
   if (!confirm("删除这个自定义条目?已经记录的历史值不会再显示,但不会真的清掉。")) return;
   await apiPost("deleteNoteField", { categoryId: currentCategory.id, noteId });
-  await loadNoteFields();
+  if (version !== pageVersion) return;
+  await loadItemsAndStock();
 }
 
 document.getElementById("addNoteFieldBtn").addEventListener("click", async () => {
+  const version = pageVersion;
   const input = document.getElementById("newNoteFieldName");
   const name = input.value.trim();
   if (!name) return;
   await apiPost("addNoteField", { categoryId: currentCategory.id, name });
+  if (version !== pageVersion) return;
   input.value = "";
-  await loadNoteFields();
+  await loadItemsAndStock();
 });
 
 // 渲染"今天的记录"表格上方的自定义条目输入框——今天已经存过的值会预填进去,
-// 跟物品表格一起保存(见 saveNoteEntriesIfAny,由 saveToday/saveDirectly 调用)。
+// 只提交已修改的备注，随物品一起写入。
 function renderNoteEntrySection() {
   const section = document.getElementById("noteEntrySection");
   const container = document.getElementById("noteEntryFields");
-  if (noteFields.length === 0) { section.style.display = "none"; return; }
+  if (noteFields.length === 0) { container.replaceChildren(); section.style.display = "none"; return; }
   section.style.display = "block";
   container.innerHTML = "";
   const todayRows = noteLogByDate[todayStr()] || [];
@@ -1838,7 +2089,18 @@ function renderNoteEntrySection() {
     const existing = todayRows.find(r => String(r.noteId) === String(f.id));
     const label = document.createElement("label");
     label.style.cssText = "display:block;margin-bottom:8px;";
-    label.innerHTML = `${f.name}<input type="text" data-note="${f.id}" value="${existing ? existing.value : ""}" style="width:100%;padding:10px 12px;border-radius:10px;border:1.5px solid var(--paper-dim);font-size:13px;margin-top:4px;">`;
+    label.textContent = f.name;
+    const inp = document.createElement("input");
+    inp.type = "text";
+    inp.dataset.note = f.id;
+    inp.value = noteDraft[f.id] ?? existing?.value ?? "";
+    inp.style.cssText = "width:100%;padding:10px 12px;border-radius:10px;border:1.5px solid var(--paper-dim);font-size:13px;margin-top:4px;";
+    inp.addEventListener("input", () => {
+      noteDraft[f.id] = inp.value;
+      invalidatePreview();
+      showSaveMessage("");
+    });
+    label.appendChild(inp);
     container.appendChild(label);
   });
 }
@@ -1851,10 +2113,7 @@ function collectNoteValues() {
   return values;
 }
 
-async function saveNoteEntriesIfAny(date) {
-  if (noteFields.length === 0) return;
-  await apiPost("saveNoteEntries", { categoryId: currentCategory.id, date, values: collectNoteValues() });
-}
+
 
 // ---------- 长物品列表:搜索跳转 + 展开全部 ----------
 // 仓储这种分类物品可能有几十上百个,"目前总库存"磁贴和"今天的记录"表格默认
@@ -1940,7 +2199,7 @@ function renderItemRows() {
     tableWrap.style.display = "none";
     searchWrap.style.display = "none";
     calcBtn.style.display = "none";
-    saveDirectBtn.style.display = "none";
+    saveDirectBtn.style.display = noteFields.length ? "block" : "none";
     return;
   }
   noFields.style.display = "none";
@@ -1950,7 +2209,7 @@ function renderItemRows() {
     tableWrap.style.display = "none";
     searchWrap.style.display = "none";
     calcBtn.style.display = "none";
-    saveDirectBtn.style.display = "none";
+    saveDirectBtn.style.display = noteFields.length ? "block" : "none";
     return;
   }
   noItems.style.display = "none";
@@ -1964,7 +2223,7 @@ function renderItemRows() {
     const prevVal = latestStockCheck[it.id];
     const nameHint = stockFieldId
       ? `<small>上次 ${prevVal !== undefined ? prevVal + it.unit : "暂无记录"}</small>`
-      : `<small>${currencySymbol(it.currency)}${Number(it.price).toFixed(2)}/${it.unit}</small>`;
+      : `<small>${currencySymbol(it.currency)}${ledgerMath.round(Number(it.price)).toFixed(2)}/${it.unit}</small>`;
     const tr = document.createElement("tr");
     tr.dataset.itemId = it.id;
     tr.innerHTML = `<td class="item-name-cell">${it.name}${nameHint}</td>` +
@@ -1986,10 +2245,12 @@ function renderItemRows() {
   }
 
   body.querySelectorAll("input").forEach(inp => {
-    inp.addEventListener("input", e => {
-      const id = e.target.dataset.id, field = e.target.dataset.field;
-      todayInputs[id] = todayInputs[id] || {};
-      todayInputs[id][field] = e.target.value;
+    const { id, field } = inp.dataset;
+    inp.value = todayInputs[id]?.[field] ?? "";
+    inp.addEventListener("input", () => {
+      (todayInputs[id] ||= {})[field] = inp.value;
+      invalidatePreview();
+      showSaveMessage("");
     });
   });
 
@@ -1998,44 +2259,52 @@ function renderItemRows() {
   saveDirectBtn.style.display = stockFieldId ? "none" : "block";
 }
 
-function computeToday() {
-  const lines = [];
-  let totalConverted = 0;
-  let count = 0;
-  items.forEach(it => {
-    const inputs = todayInputs[it.id] || {};
-    const hasAnyInput = Object.keys(inputs).some(k => inputs[k] !== undefined && inputs[k] !== "");
-    if (!hasAnyInput) return; // 这个物品今天什么都没填
-
-    const stockValRaw = inputs[stockFieldId];
-    const hasStockVal = stockValRaw !== undefined && stockValRaw !== "" && !isNaN(parseFloat(stockValRaw));
-    const stockVal = hasStockVal ? parseFloat(stockValRaw) : null;
-    const incomingRaw = incomingFieldId ? inputs[incomingFieldId] : undefined;
-    const hasIncoming = incomingRaw !== undefined && incomingRaw !== "" && !isNaN(parseFloat(incomingRaw));
-    const incomingVal = hasIncoming ? parseFloat(incomingRaw) : 0;
-    const prevVal = latestStockCheck[it.id];
-
-    let consumed = null, cost = null, onlyIncoming = false;
-    if (hasStockVal && prevVal !== undefined) {
-      consumed = Number(prevVal) + incomingVal - stockVal;
-      cost = consumed * Number(it.price);
-      const converted = convertAmount(cost, it.currency);
-      if (converted && converted.ok) totalConverted += converted.value;
-      count++;
-    } else if (!hasStockVal && hasIncoming) {
-      // 只填了进货、没填库存盘点:这天算不出消耗,但进货量照样要保存并且
-      // 立刻加进总库存——不能因为没顺手盘点就把这行整个丢掉不存。
-      onlyIncoming = true;
-    }
-    lines.push({ id: it.id, name: it.name, unit: it.unit, currency: it.currency, consumed, cost, values: inputs, onlyIncoming, incomingVal });
+function draftEntries() {
+  return items.flatMap(it => {
+    const values = Object.fromEntries(fields.map(f => [f.id, todayInputs[it.id]?.[f.id]])
+      .filter(([, v]) => v != null && v !== ""));
+    return Object.keys(values).length ? [{ itemId: it.id, itemName: it.name, values, price: it.price }] : [];
   });
-
-  lastComputed = { date: todayStr(), lines };
+}
+function computeToday() {
+  if (!categoryReady || saving) return;
+  const lines = [], entries = draftEntries(), date = todayStr();
+  let totalConverted = 0, count = 0, incomplete = false;
+  const groups = new Map();
+  for (const rows of Object.values(historyRowsByDate)) {
+    for (const row of rows) {
+      const key = String(row.itemId);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    }
+  }
+  try {
+    for (const entry of entries) {
+      const it = items.find(item => sameId(item.id, entry.itemId));
+      const records = ledgerMath.timeline(groups.get(String(it.id)) || [], stockFieldId, incomingFieldId);
+      const r = ledgerMath.calculate(records, date, entry.values, stockFieldId, incomingFieldId, it.totalStock, it.price);
+      if (r.usage != null) {
+        const converted = convertAmount(r.cost, it.currency);
+        if (converted?.ok) totalConverted = ledgerMath.add(totalConverted, converted.value);
+        else incomplete = true;
+        count++;
+      }
+      lines.push({ id: it.id, name: escaped(it.name), unit: escaped(it.unit), currency: it.currency,
+        consumed: r.usage, cost: r.cost, onlyIncoming: r.stock === null && r.incoming !== null,
+        incomingVal: r.incoming });
+    }
+  } catch (err) {
+    invalidatePreview();
+    showSaveMessage(err.message, true);
+    return;
+  }
+  lastComputed = { date, entries, lines };
+  byId("saveStatus").textContent = "";
 
   const resultCard = document.getElementById("resultCard");
   resultCard.style.display = "block";
   document.getElementById("resCount").textContent = count;
-  document.getElementById("resCost").textContent = currencySymbol(settlementCurrency) + totalConverted.toFixed(2);
+  byId("resCost").textContent = incomplete ? "有金额未换算" : currencySymbol(settlementCurrency) + ledgerMath.round(totalConverted).toFixed(2);
 
   const linesEl = document.getElementById("resultLines");
   linesEl.innerHTML = "";
@@ -2043,108 +2312,93 @@ function computeToday() {
     const div = document.createElement("div");
     div.className = "item-line";
     if (l.onlyIncoming) {
-      div.innerHTML = `<span>${l.name} 进货 ${l.incomingVal}${l.unit}</span><span class="tag">已加入总库存·未填盘点,消耗待算</span>`;
+      div.innerHTML = `<span>${l.name} 进货 ${l.incomingVal}${l.unit}</span><span class="tag">仅进货，消耗待盘点</span>`;
     } else if (l.consumed === null) {
-      div.innerHTML = `<span>${l.name}</span><span class="tag">暂无昨天数据,已记录今天基准</span>`;
+      div.innerHTML = `<span>${l.name}</span><span class="tag">缺少可靠基准，暂不计算消耗</span>`;
     } else if (l.consumed < 0) {
       div.innerHTML = `<span>${l.name}</span><span class="tag restock">看起来补货了</span>`;
     } else {
-      div.innerHTML = `<span>${l.name} 用了 ${l.consumed.toFixed(2)} ${l.unit}</span><span class="tag">${formatConverted(l.cost, l.currency)}</span>`;
+      div.innerHTML = `<span>${l.name} 用了 ${ledgerMath.round(l.consumed).toFixed(2)} ${l.unit}</span><span class="tag">${formatConverted(l.cost, l.currency)}</span>`;
     }
     linesEl.appendChild(div);
   });
 }
 
-// saveLogEntries 如果发现"这个物品今天已经有人录过了"会先返回 needsConfirm,
-// 不是直接覆盖——这里统一弹一个 confirm 列出是谁、什么时候录的,确认了再带上
-// confirmOverwrite 重新提交一次。取消就返回 null,调用方按"没保存"处理。
-async function saveLogEntriesWithConfirm(payload) {
-  const result = await apiPost("saveLogEntries", payload);
+async function saveLogEntriesWithConfirm(payload, version) {
+  const result = await apiPost("saveDay", payload);
+  if (version !== pageVersion) return null;
   if (!result.needsConfirm) return result;
   const lines = result.conflicts.map(c => {
     const t = c.editedAt ? new Date(c.editedAt).toLocaleString("zh-CN", { hour12: false }) : "未知时间";
-    return `${c.itemName}(由 ${c.editedBy} 于 ${t} 记录)`;
+    return `${c.itemName}（由 ${c.editedBy} 于 ${t} 记录）`;
   });
-  const ok = confirm(`以下物品今天已经有记录了:\n${lines.join("\n")}\n\n继续保存会覆盖这些记录(旧版本仍可在"历史版本"里找回)。是否继续?`);
-  if (!ok) return null;
-  return apiPost("saveLogEntries", Object.assign({}, payload, { confirmOverwrite: true }));
+  if (!confirm(`以下物品已有记录：\n${lines.join("\n")}\n\n是否覆盖？旧版本会保留在历史记录里。`)) return null;
+  const confirmed = await apiPost("saveDay", { ...payload, confirmOverwrite: true, expectedConflicts: result.conflicts });
+  if (confirmed.needsConfirm) throw new Error("记录又有变动，请重新核对后保存。");
+  return confirmed;
 }
-
-async function saveToday() {
-  const statusEl = document.getElementById("saveStatus");
-  const btn = document.getElementById("saveBtn");
-  if (!lastComputed) return;
-  // 手速快点了好几下"保存记录"以前会一次性打出好几个并发请求,叠加到后端
-  // 容易撞到 Google Sheets API 的配额限制、报出难看的技术性错误——按钮在
-  // 请求进行中直接禁用+变成"保存中…",从源头掐掉重复提交,不用等后端兜底。
-  if (btn.disabled) return;
-  const originalLabel = btn.textContent;
-  btn.disabled = true;
+async function submitDraft(preview) {
+  if (saving || !currentCategory || !categoryReady) return;
+  const version = pageVersion, date = todayStr();
+  if (preview && (!lastComputed || lastComputed.date !== date)) {
+    invalidatePreview();
+    showSaveMessage("请重新计算今天的消耗。", true);
+    return;
+  }
+  const entries = preview ? lastComputed.entries : draftEntries();
+  const notes = Object.fromEntries(Object.entries(collectNoteValues()).filter(([key, v]) =>
+    Object.hasOwn(noteDraft, key) && v !== ""));
+  const btn = byId(preview ? "saveBtn" : "saveDirectBtn");
+  const statusEl = byId(preview ? "saveStatus" : "directSaveStatus");
+  if (!entries.length && !Object.keys(notes).length) {
+    statusEl.className = "status-line error";
+    statusEl.textContent = "还没有填写任何内容";
+    return;
+  }
+  const payload = { categoryId: currentCategory.id, date, entries, notes };
+  if (preview) payload.preview = lastComputed.lines.map(l => ({
+    itemId: l.id, usage: l.consumed, cost: l.cost,
+  }));
+  const original = btn.textContent;
+  btn.disabled = saving = true;
+  byId("todayEntryCard").inert = true;
   btn.textContent = "保存中…";
   statusEl.className = "status-line";
   statusEl.textContent = "保存中…";
+  let committed = false;
   try {
-    const entries = lastComputed.lines.map(l => ({
-      itemId: l.id, itemName: l.name, values: l.values,
-      price: items.find(it => it.id === l.id).price
-    }));
-    const result = await saveLogEntriesWithConfirm({ categoryId: currentCategory.id, date: lastComputed.date, entries });
-    if (!result) { statusEl.className = "status-line"; statusEl.textContent = "已取消"; return; }
-    await saveNoteEntriesIfAny(lastComputed.date);
-    statusEl.className = "status-line ok";
-    statusEl.textContent = "已保存 ✓";
+    const result = await saveLogEntriesWithConfirm(payload, version);
+    if (version !== pageVersion) return;
+    if (!result) { statusEl.textContent = "已取消"; return; }
+    if (result.status !== "ok") throw new Error("未能确认保存结果，请检查历史记录。");
+    committed = true;
     todayInputs = {};
-    document.getElementById("resultCard").style.display = "none";
-    await Promise.all([loadItemsAndStock(), loadHistory(), loadNoteLog()]); // 互不依赖,并发拉,不用排队等
-  } catch (err) {
-    statusEl.className = "status-line error";
-    statusEl.textContent = "保存失败: " + err.message;
-  } finally {
-    btn.disabled = false;
-    btn.textContent = originalLabel;
-  }
-}
-
-async function saveDirectly() {
-  const statusEl = document.getElementById("directSaveStatus");
-  const btn = document.getElementById("saveDirectBtn");
-  if (btn.disabled) return; // 见 saveToday() 里的说明:防止连点堆出并发重复请求
-  const entries = items
-    .filter(it => todayInputs[it.id])
-    .map(it => ({ itemId: it.id, itemName: it.name, values: todayInputs[it.id], price: it.price }));
-  const noteValues = collectNoteValues();
-  const hasAnyNote = Object.values(noteValues).some(v => v !== undefined && v !== null && v !== "");
-  // 物料类分类经常只填自定义条目("应到货/实际缺")、当天没有任何物品盘点——
-  // 不能因为物品表格是空的就整个拒绝保存,只有两边都没填才算"什么都没填"。
-  if (entries.length === 0 && !hasAnyNote) {
-    statusEl.className = "status-line error"; statusEl.textContent = "还没有填写任何内容";
-    return;
-  }
-  const originalLabel = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = "保存中…";
-  statusEl.className = "status-line"; statusEl.textContent = "保存中…";
-  try {
-    if (entries.length > 0) {
-      const result = await saveLogEntriesWithConfirm({ categoryId: currentCategory.id, date: todayStr(), entries });
-      if (!result) { statusEl.className = "status-line"; statusEl.textContent = "已取消"; return; }
-    }
-    await saveNoteEntriesIfAny(todayStr());
-    statusEl.className = "status-line ok"; statusEl.textContent = "已保存 ✓";
-    todayInputs = {};
+    noteDraft = {};
+    invalidatePreview();
     renderItemRows();
-    await Promise.all([loadItemsAndStock(), loadHistory(), loadNoteLog()]); // 互不依赖,并发拉,不用排队等
+    showSaveMessage("已保存 ✓");
+    await refreshCategory();
   } catch (err) {
-    statusEl.className = "status-line error"; statusEl.textContent = "保存失败: " + err.message;
+    if (version !== pageVersion) return;
+    if (committed) {
+      categoryReady = false;
+      showSaveMessage("已保存，刷新失败。请重新打开分类，无需再次提交。", true);
+    } else {
+      statusEl.className = "status-line error";
+      statusEl.textContent = "未确认保存成功，输入已保留。请核对记录。" + err.message;
+    }
   } finally {
-    btn.disabled = false;
-    btn.textContent = originalLabel;
+    if (version === pageVersion) {
+      byId("todayEntryCard").inert = false;
+      btn.disabled = saving = false;
+      btn.textContent = original;
+    }
   }
 }
+function saveToday() { return submitDraft(true); }
+function saveDirectly() { return submitDraft(false); }
 
-async function fetchItemsAndStock(categoryId) {
-  return apiGet("listItems", { categoryId });
-}
+
 
 function applyItemsAndStock(data) {
   items = data.items || [];
@@ -2158,11 +2412,10 @@ function applyItemsAndStock(data) {
 }
 
 async function loadItemsAndStock() {
-  try {
-    applyItemsAndStock(await fetchItemsAndStock(currentCategory.id));
-  } catch (err) {
-    document.getElementById("noItemsHint").style.display = "block";
-    document.getElementById("noItemsHint").textContent = "无法加载物品列表: " + err.message;
+  const version = pageVersion;
+  try { await refreshCategory(); }
+  catch (err) {
+    if (version === pageVersion) showSaveMessage("刷新失败，请重新打开分类。" + err.message, true);
   }
 }
 
@@ -2336,7 +2589,7 @@ function renderStockSummary() {
 function editStockFor(item) {
   document.getElementById("editEntryHint").textContent = "直接修改总库存(不会生成消耗记录)";
   const container = document.getElementById("editEntryFields");
-  container.innerHTML = `<div class="entry-item-name">${item.name}</div><div class="entry-fields" id="editFieldsGrid"></div>`;
+  container.innerHTML = `<div class="entry-item-name">${escaped(item.name)}</div><div class="entry-fields" id="editFieldsGrid"></div>`;
   const grid = document.getElementById("editFieldsGrid");
   const currentVal = latestStockCheck[item.id];
   const stockField = fields.find(f => f.id === stockFieldId);
@@ -2363,7 +2616,7 @@ function formatDateLabel(dateStr) {
 
 // "全部记录"是日历形式:哪天有记录标个点,点日期进当天详情。以后的日期
 // (今天之后)灰掉不能点——数据不可能存在于未来。
-const ALL_HISTORY_DAYS = 36500; // 约100年,相当于"不限制天数,拿全部历史"
+
 let historyRowsByDate = {}; // {dateStr: [rows]}
 let calendarViewDate = new Date(); // 日历当前显示的月份
 let currentDayDetailDate = null; // 当前在"某天详情"页看的是哪一天,删除按钮要用
@@ -2377,9 +2630,7 @@ let summaryPickingEnd = false;
 let summaryCalViewDate = new Date(); // 消耗汇总日历当前显示的月份,跟"全部记录"日历各自独立
 let summaryActiveQuick = "ThisWeek"; // 当前高亮的快捷按钮;手动点日历选区间后设为 null
 
-async function fetchLog(categoryId, days) {
-  return (await apiGet("getLog", { categoryId, days })).log;
-}
+
 
 function applyLog(rows) {
   historyRowsByDate = {};
@@ -2540,6 +2791,11 @@ document.getElementById("summaryCalNextBtn").addEventListener("click", () => {
   renderSummaryCalendar();
 });
 
+function currencyFor(item) {
+  if (item) return item.currency || settlementCurrency;
+  const known = new Set(items.map(x => x.currency || settlementCurrency));
+  return known.size === 1 ? [...known][0] : null;
+}
 function renderSummary() {
   const listEl = document.getElementById("summaryList");
   if (!listEl || !currentCategory) return;
@@ -2550,7 +2806,7 @@ function renderSummary() {
 
   const totalsByItem = {};
   const order = [];
-  let grandTotal = 0;
+  let grandTotal = 0, missing = false;
   Object.keys(historyRowsByDate).forEach(dateStr => {
     if (dateStr < startStr || dateStr > endStr) return;
     historyRowsByDate[dateStr].forEach(r => {
@@ -2559,10 +2815,14 @@ function renderSummary() {
         totalsByItem[r.itemId] = { name: r.itemName, usage: 0, costConverted: 0 };
         order.push(r.itemId);
       }
-      totalsByItem[r.itemId].usage += Number(r.usage);
-      const it = items.find(x => x.id === r.itemId);
-      const converted = convertAmount(r.cost, it ? it.currency : null);
-      if (converted && converted.ok) { totalsByItem[r.itemId].costConverted += converted.value; grandTotal += converted.value; }
+      const target = totalsByItem[r.itemId];
+      target.usage = ledgerMath.add(target.usage, r.usage);
+      const it = items.find(x => sameId(x.id, r.itemId));
+      const converted = convertAmount(r.cost, currencyFor(it));
+      if (converted?.ok) {
+        target.costConverted = ledgerMath.add(target.costConverted, converted.value);
+        grandTotal = ledgerMath.add(grandTotal, converted.value);
+      } else target.missing = missing = true;
     });
   });
 
@@ -2573,16 +2833,18 @@ function renderSummary() {
   }
   order.forEach(itemId => {
     const t = totalsByItem[itemId];
-    const it = items.find(x => x.id === itemId);
+    const it = items.find(x => sameId(x.id, itemId));
     const row = document.createElement("div");
     row.className = "item-line";
     const tagClass = t.usage < 0 ? "tag restock" : "tag";
-    row.innerHTML = `<span>${t.name} 用了 ${t.usage.toFixed(2)} ${it ? it.unit : ""}</span><span class="${tagClass}">${currencySymbol(settlementCurrency)}${t.costConverted.toFixed(2)}</span>`;
+    const amount = t.missing ? "未换算或金额待核对" : currencySymbol(settlementCurrency) + ledgerMath.round(t.costConverted).toFixed(2);
+    row.innerHTML = `<span>${escaped(t.name)}${it ? "" : "（已删除）"} 用了 ${ledgerMath.round(t.usage).toFixed(2)} ${escaped(it?.unit)}</span><span class="${tagClass}">${amount}</span>`;
     listEl.appendChild(row);
   });
   const totalRow = document.createElement("div");
   totalRow.style.cssText = "font-weight:700;border-top:2px solid var(--paper-dim);padding-top:10px;margin-top:4px;";
-  totalRow.innerHTML = `<span>合计</span><span>${currencySymbol(settlementCurrency)}${grandTotal.toFixed(2)}</span>`;
+  totalRow.innerHTML = missing ? "<span>合计</span><span>含未换算或待核对金额</span>" :
+    `<span>合计</span><span>${currencySymbol(settlementCurrency)}${ledgerMath.round(grandTotal).toFixed(2)}</span>`;
   listEl.appendChild(totalRow);
 }
 
@@ -2608,12 +2870,12 @@ function renderIncomingSummary(startStr, endStr) {
   const qtyByItem = {};
   const order = [];
   let incomingTotal = 0;
-  let consumedTotal = 0;
+  let consumedTotal = 0, missingIncoming = false, missingConsumed = false;
 
   Object.keys(historyRowsByDate).forEach(dateStr => {
     if (dateStr < startStr || dateStr > endStr) return;
     historyRowsByDate[dateStr].forEach(r => {
-      const it = items.find(x => x.id === r.itemId);
+      const it = items.find(x => sameId(x.id, r.itemId));
       if (incomingFieldId) {
         const v = (r.values || {})[incomingFieldId];
         if (v !== undefined && v !== null && v !== "" && !isNaN(Number(v)) && Number(v) !== 0) {
@@ -2622,16 +2884,18 @@ function renderIncomingSummary(startStr, endStr) {
             order.push(r.itemId);
           }
           const qty = Number(v);
-          qtyByItem[r.itemId].qty += qty;
-          if (it && it.price) {
-            const converted = convertAmount(qty * Number(it.price), it.currency);
-            if (converted && converted.ok) incomingTotal += converted.value;
-          }
+          qtyByItem[r.itemId].qty = ledgerMath.add(qtyByItem[r.itemId].qty, qty);
+          if (it && Number.isFinite(Number(it.price))) {
+            const converted = convertAmount(ledgerMath.multiply(qty, it.price), it.currency);
+            if (converted?.ok) incomingTotal = ledgerMath.add(incomingTotal, converted.value);
+            else missingIncoming = true;
+          } else missingIncoming = true;
         }
       }
       if (r.usage !== null && r.usage !== undefined) {
-        const converted = convertAmount(r.cost, it ? it.currency : null);
-        if (converted && converted.ok) consumedTotal += converted.value;
+        const converted = convertAmount(r.cost, currencyFor(it));
+        if (converted?.ok) consumedTotal = ledgerMath.add(consumedTotal, converted.value);
+        else missingConsumed = true;
       }
     });
   });
@@ -2643,29 +2907,22 @@ function renderIncomingSummary(startStr, endStr) {
       const t = qtyByItem[itemId];
       const row = document.createElement("div");
       row.className = "item-line";
-      row.innerHTML = `<span>${t.name}</span><span class="tag">+${t.qty}${t.unit}</span>`;
+      row.innerHTML = `<span>${escaped(t.name)}</span><span class="tag">+${t.qty}${escaped(t.unit)}</span>`;
       listEl.appendChild(row);
     });
   }
 
   compareEl.innerHTML = `
     <div class="item-line" style="font-weight:700;border-top:2px solid var(--paper-dim);padding-top:10px;">
-      <span>进货总金额</span><span>${currencySymbol(settlementCurrency)}${incomingTotal.toFixed(2)}</span>
+      <span>进货总金额</span><span>${missingIncoming ? "未换算或缺单价" : currencySymbol(settlementCurrency) + ledgerMath.round(incomingTotal).toFixed(2)}</span>
     </div>
     <div class="item-line" style="font-weight:700;">
-      <span>消耗总金额</span><span>${currencySymbol(settlementCurrency)}${consumedTotal.toFixed(2)}</span>
+      <span>消耗总金额</span><span>${missingConsumed ? "未换算或缺金额" : currencySymbol(settlementCurrency) + ledgerMath.round(consumedTotal).toFixed(2)}</span>
     </div>
   `;
 }
 
-async function loadHistory() {
-  try {
-    applyLog(await fetchLog(currentCategory.id, ALL_HISTORY_DAYS));
-  } catch (err) {
-    const grid = document.getElementById("calendarGrid");
-    grid.innerHTML = `<div class="empty" style="grid-column:1/-1;">加载失败: ${err.message}</div>`;
-  }
-}
+function loadHistory() { return loadItemsAndStock(); }
 
 function renderCalendar() {
   const grid = document.getElementById("calendarGrid");
@@ -2730,15 +2987,19 @@ document.getElementById("calNextBtn").addEventListener("click", () => {
 document.getElementById("deleteDayBtn").addEventListener("click", async () => {
   if (!currentDayDetailDate) return;
   if (!confirm(`删除 ${formatDateLabel(currentDayDetailDate)} 这一天的所有记录?`)) return;
+  const version = pageVersion, date = currentDayDetailDate;
+  let committed = false;
   try {
     await apiPost("deleteLogDay", { categoryId: currentCategory.id, date: currentDayDetailDate });
+    committed = true;
+    if (version !== pageVersion || date !== currentDayDetailDate || currentViewName !== "day-detail") return;
     showView("detail");
     // 删了这一天,受影响物品的总库存后端已经自动回退了(见 deleteLogDay 的
     // recomputeTotalStockForItem)——这里得把"目前总库存"也刷一遍,不然界面
     // 还停在删除前的旧数字上,得等下一次别的操作才会碰巧刷新。
-    await Promise.all([loadHistory(), loadItemsAndStock()]);
+    if (!await refreshCategory()) return;
   } catch (err) {
-    alert("删除失败: " + err.message);
+    if (version === pageVersion) alert(committed ? "已删除，刷新失败，请重新打开分类。" : "删除失败：" + err.message);
   }
 });
 
@@ -2747,14 +3008,18 @@ async function deleteDayByEditor(editedBy, count) {
   if (!currentDayDetailDate) return;
   const label = editedBy || "未知";
   if (!confirm(`删除 ${formatDateLabel(currentDayDetailDate)} 由「${label}」录入/编辑的 ${count} 条记录?其他人当天的记录不受影响。`)) return;
+  const version = pageVersion, date = currentDayDetailDate;
+  let committed = false;
   try {
     await apiPost("deleteLogDayByEditor", { categoryId: currentCategory.id, date: currentDayDetailDate, editedBy });
+    committed = true;
+    if (version !== pageVersion || date !== currentDayDetailDate || currentViewName !== "day-detail") return;
     // openDayDetail 要用 loadHistory 拉回来的 historyRowsByDate,得等它先跑完;
     // loadItemsAndStock 跟这个没关系,不用等 loadHistory,两个并发拉就行。
-    await Promise.all([loadHistory(), loadItemsAndStock()]);
+    if (!await refreshCategory()) return;
     openDayDetail(currentDayDetailDate, historyRowsByDate[currentDayDetailDate] || []);
   } catch (err) {
-    alert("删除失败: " + err.message);
+    if (version === pageVersion) alert(committed ? "已删除，刷新失败，请重新打开分类。" : "删除失败：" + err.message);
   }
 }
 
@@ -2784,7 +3049,9 @@ function appendGroupHistoryToggle(listEl, group) {
     loaded = true;
     list.innerHTML = `<div class="hint">加载中…</div>`;
     try {
-      const { entries } = await apiGet("getDayHistoryByEditor", { categoryId: currentCategory.id, date: currentDayDetailDate, editedBy: group.editor });
+      const version = pageVersion, selectedDate = currentDayDetailDate;
+    const { entries } = await apiGet("getDayHistoryByEditor", { categoryId: currentCategory.id, date: currentDayDetailDate, editedBy: group.editor });
+    if (version !== pageVersion || selectedDate !== currentDayDetailDate) return;
       if (!entries.length) { list.innerHTML = `<div class="hint">这天没有记录</div>`; return; }
       list.innerHTML = "";
       const title = document.createElement("div");
@@ -2856,7 +3123,9 @@ function openDayDetail(date, dayRows) {
       const div = document.createElement("div");
       div.className = "item-line history-row";
       div.title = "点击编辑";
-      div.innerHTML = `<span>${nf.name}</span><span class="tag">${row ? row.value : "未填写"}</span>`;
+      div.innerHTML = '<span></span><span class="tag"></span>';
+      div.firstElementChild.textContent = nf.name;
+      div.lastElementChild.textContent = row ? row.value : "未填写";
       div.addEventListener("click", () => openEditNoteEntry(date, nf, row ? row.value : ""));
       listEl.appendChild(div);
     });
@@ -2886,7 +3155,7 @@ function openDayDetail(date, dayRows) {
     // 每个人一个头,写"最后编辑于 X",不再每个物品下面各贴一遍同一个人同一个
     // 时间——同一批保存的好几个物品,原来那样看起来像重复信息。用组内最晚的
     // editedAt(理论上一批保存会是同一个时间,单条后续编辑过的话取那条更晚的)。
-    let dayTotal = 0;
+    let dayTotal = 0, incompleteDay = false;
     groups.forEach(group => {
       const latestEditedAt = group.rows.reduce((best, r) => (r.editedAt && (!best || r.editedAt > best)) ? r.editedAt : best, null);
       const latestLabel = latestEditedAt ? new Date(latestEditedAt).toLocaleString("zh-CN", { hour12: false }) : "";
@@ -2933,12 +3202,12 @@ function openDayDetail(date, dayRows) {
         incomingHeader.textContent = "今日进货";
         listEl.appendChild(incomingHeader);
         incomingRows.forEach(r => {
-          const it = items.find(x => x.id === r.itemId);
+          const it = items.find(x => sameId(x.id, r.itemId));
           const incomingVal = Number((r.values || {})[incomingFieldId]);
           const row = document.createElement("div");
           row.className = "item-line history-row";
           row.title = "点击编辑";
-          row.innerHTML = `<span>${r.itemName}</span><span class="tag">+${incomingVal}${it ? it.unit : ""}</span>`;
+          row.innerHTML = `<span>${escaped(r.itemName)}</span><span class="tag">+${incomingVal}${escaped(it?.unit)}</span>`;
           row.addEventListener("click", () => openEditEntry(r));
           listEl.appendChild(row);
         });
@@ -2950,18 +3219,19 @@ function openDayDetail(date, dayRows) {
         usageHeader.textContent = "今日消耗";
         listEl.appendChild(usageHeader);
         usageRows.forEach(r => {
-          const it = items.find(x => x.id === r.itemId);
+          const it = items.find(x => sameId(x.id, r.itemId));
           const row = document.createElement("div");
           row.className = "item-line history-row";
           row.title = "点击编辑";
           if (r.usage !== null && r.usage !== undefined) {
-            const converted = convertAmount(r.cost, it ? it.currency : null);
-            if (converted && converted.ok) dayTotal += converted.value;
+            const converted = convertAmount(r.cost, currencyFor(it));
+            if (converted?.ok) dayTotal = ledgerMath.add(dayTotal, converted.value);
+            else incompleteDay = true;
             const tagClass = r.usage < 0 ? "tag restock" : "tag";
-            const tagText = r.usage < 0 ? "看起来补货了" : formatConverted(r.cost, it ? it.currency : null);
-            row.innerHTML = `<span>${r.itemName} 用了 ${Number(r.usage).toFixed(2)} ${it ? it.unit : ""}</span><span class="${tagClass}">${tagText}</span>`;
+            const tagText = r.usage < 0 ? "看起来补货了" : formatConverted(r.cost, currencyFor(it));
+            row.innerHTML = `<span>${escaped(r.itemName)} 用了 ${ledgerMath.round(Number(r.usage)).toFixed(2)} ${escaped(it?.unit)}</span><span class="${tagClass}">${tagText}</span>`;
           } else {
-            row.innerHTML = `<span>${r.itemName}</span><span class="tag">暂无消耗数据</span>`;
+            row.innerHTML = `<span>${escaped(r.itemName)}</span><span class="tag">暂无消耗数据</span>`;
           }
           row.addEventListener("click", () => openEditEntry(r));
           listEl.appendChild(row);
@@ -2976,15 +3246,15 @@ function openDayDetail(date, dayRows) {
     const totalRow = document.createElement("div");
     totalRow.className = "item-line";
     totalRow.style.cssText = "font-weight:700;border-top:2px solid var(--paper-dim);padding-top:10px;margin-top:4px;";
-    totalRow.innerHTML = `<span>今日总消耗</span><span>${currencySymbol(settlementCurrency)}${dayTotal.toFixed(2)}</span>`;
+    totalRow.innerHTML = `<span>今日总消耗</span><span>${incompleteDay ? "有金额未换算或待核对" : currencySymbol(settlementCurrency) + ledgerMath.round(dayTotal).toFixed(2)}</span>`;
     listEl.appendChild(totalRow);
   }
 
   // 不管这天有没有记录,都能给"还没记录的物品"补录——忘了当天登记的话,事后
   // 回来点这一天补上就行,不用非得记得"今天必须录完"。复用 openEditEntry 同一套
   // 保存面板,只是传一份 values 为空的记录进去,当"新增"用。
-  const recordedItemIds = new Set(dayRows.map(r => r.itemId));
-  const missingItems = items.filter(it => !recordedItemIds.has(it.id));
+  const recordedItemIds = new Set(dayRows.map(r => String(r.itemId)));
+  const missingItems = items.filter(it => !recordedItemIds.has(String(it.id)));
   if (missingItems.length > 0) {
     const addSection = document.createElement("div");
     addSection.style.cssText = "margin-top:16px;padding-top:12px;border-top:1px dashed var(--paper-dim);";
@@ -3008,12 +3278,18 @@ function openDayDetail(date, dayRows) {
 function openEditEntry(entry) {
   document.getElementById("editEntryHint").textContent = entry.date;
   const container = document.getElementById("editEntryFields");
-  container.innerHTML = `<div class="entry-item-name">${entry.itemName}</div><div class="entry-fields" id="editFieldsGrid"></div>`;
+  container.innerHTML = `<div class="entry-item-name">${escaped(entry.itemName)}</div><div class="entry-fields" id="editFieldsGrid"></div>`;
   const grid = document.getElementById("editFieldsGrid");
   fields.forEach(f => {
     const val = entry.values && entry.values[f.id] !== undefined && entry.values[f.id] !== null ? entry.values[f.id] : "";
     const label = document.createElement("label");
-    label.innerHTML = `${f.name}<input type="${f.type === "number" ? "number" : "text"}" ${f.type === "number" ? 'step="1"' : ""} data-field="${f.id}" value="${val}">`;
+    label.textContent = f.name;
+    const input = document.createElement("input");
+    input.type = f.type === "number" ? "number" : "text";
+    input.step = "any";
+    input.dataset.field = f.id;
+    input.value = val;
+    label.appendChild(input);
     grid.appendChild(label);
   });
   editingEntry = { date: entry.date, itemId: entry.itemId, itemName: entry.itemName };
@@ -3032,10 +3308,15 @@ function openEditEntry(entry) {
 function openEditNoteEntry(date, noteField, currentValue) {
   document.getElementById("editEntryHint").textContent = date;
   const container = document.getElementById("editEntryFields");
-  container.innerHTML = `<div class="entry-item-name">${noteField.name}</div><div class="entry-fields" id="editFieldsGrid"></div>`;
+  container.innerHTML = `<div class="entry-item-name">${escaped(noteField.name)}</div><div class="entry-fields" id="editFieldsGrid"></div>`;
   const grid = document.getElementById("editFieldsGrid");
   const label = document.createElement("label");
-  label.innerHTML = `${noteField.name}<input type="text" data-note="${noteField.id}" value="${currentValue || ""}">`;
+  label.textContent = noteField.name;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.dataset.note = noteField.id;
+  input.value = currentValue ?? "";
+  label.appendChild(input);
   grid.appendChild(label);
   editingEntry = { date: date, noteId: noteField.id };
   editingIsQuickStockOverride = false;
@@ -3064,7 +3345,9 @@ document.getElementById("toggleHistoryVersionsBtn").addEventListener("click", as
   listEl.style.display = "block";
   listEl.innerHTML = `<div class="hint">加载中…</div>`;
   try {
+    const version = pageVersion, selected = editingEntry;
     const { history } = await apiGet("getEntryHistory", { categoryId: currentCategory.id, itemId: editingEntry.itemId, date: editingEntry.date });
+    if (version !== pageVersion || selected !== editingEntry) return;
     if (!history.length) { listEl.innerHTML = `<div class="hint">这条记录还没有被改过</div>`; return; }
     listEl.innerHTML = "";
     history.forEach(h => {
@@ -3077,7 +3360,7 @@ document.getElementById("toggleHistoryVersionsBtn").addEventListener("click", as
         return (v !== undefined && v !== null && v !== "") ? `${f.name}:${v}` : null;
       }).filter(Boolean).join(" · ");
       const info = document.createElement("div");
-      info.innerHTML = `<div>${h.editedBy || "未知"} · ${timeLabel}</div><div class="hint">${fieldSummary || "(空)"}</div>`;
+      info.innerHTML = `<div>${escaped(h.editedBy || "未知")} · ${timeLabel}</div><div class="hint">${escaped(fieldSummary || "(空)")}</div>`;
       const restoreBtn = document.createElement("button");
       restoreBtn.className = "btn-ghost";
       restoreBtn.textContent = "恢复此版本";
@@ -3109,6 +3392,10 @@ document.getElementById("cancelEditBtn").addEventListener("click", () => {
 
 document.getElementById("saveEditBtn").addEventListener("click", async () => {
   if (!editingEntry) return;
+  const version = pageVersion, active = editingEntry, btn = byId("saveEditBtn");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  let committed = false;
   const statusEl = document.getElementById("editStatus");
   statusEl.className = "status-line"; statusEl.textContent = "保存中…";
   try {
@@ -3130,7 +3417,7 @@ document.getElementById("saveEditBtn").addEventListener("click", async () => {
       document.querySelectorAll("#editFieldsGrid input").forEach(inp => {
         values[inp.dataset.field] = inp.value;
       });
-      const item = items.find(it => it.id === editingEntry.itemId);
+      const item = items.find(it => sameId(it.id, editingEntry.itemId));
       // 这里走的是"编辑记录",用户点进来的时候已经看到了当前这条记录本身,
       // 不用再弹一次"已经有记录了"的确认——直接带 confirmOverwrite 跳过检查。
       await apiPost("saveLogEntries", {
@@ -3138,22 +3425,23 @@ document.getElementById("saveEditBtn").addEventListener("click", async () => {
         entries: [{ itemId: editingEntry.itemId, itemName: editingEntry.itemName, values, price: item ? item.price : 0 }]
       });
     }
-    statusEl.className = "status-line ok"; statusEl.textContent = "已保存修改 ✓";
-    document.getElementById("editEntryCard").style.display = "none";
-    const wasQuickOverride = editingIsQuickStockOverride;
-    const wasNoteEntry = editingIsNoteEntry;
-    const editedDate = editingEntry.date;
+    committed = true;
+    if (version !== pageVersion || editingEntry !== active) return;
+    statusEl.className = "status-line ok";
+    statusEl.textContent = "已保存修改 ✓";
+    const date = editingEntry.date;
+    if (editingIsNoteEntry && date === todayStr()) delete noteDraft[editingEntry.noteId];
+    if (!await refreshCategory() || editingEntry !== active) return;
+    byId("editEntryCard").style.display = "none";
     editingEntry = null;
     editingIsNoteEntry = false;
-    // 三条互不依赖,按实际改的是哪种数据分别刷新,不用排队等。
-    if (wasNoteEntry) {
-      await loadNoteLog();
-      if (currentDayDetailDate === editedDate) openDayDetail(editedDate, historyRowsByDate[editedDate] || []);
-    } else {
-      await Promise.all(wasQuickOverride ? [loadItemsAndStock()] : [loadItemsAndStock(), loadHistory()]);
-    }
+    if (currentViewName === "day-detail" && currentDayDetailDate === date) openDayDetail(date, historyRowsByDate[date] || []);
   } catch (err) {
-    statusEl.className = "status-line error"; statusEl.textContent = "保存失败: " + err.message;
+    if (version !== pageVersion || editingEntry !== active) return;
+    statusEl.className = "status-line error";
+    statusEl.textContent = committed ? "已保存，刷新失败，请重新打开分类。" : "未确认保存成功：" + err.message;
+  } finally {
+    if (version === pageVersion) btn.disabled = false;
   }
 });
 
@@ -3185,7 +3473,7 @@ function renderManageList() {
     // 已经是班长起才看得到(applyRoleUI 那边控制),这里再单独多挡一道。
     if (it.locked) {
       div.innerHTML = `
-        <div class="name">🔒 ${it.name} <small>${it.unit} · ${currencySymbol(it.currency)}${Number(it.price).toFixed(2)}</small></div>
+        <div class="name">🔒 ${escaped(it.name)} <small>${escaped(it.unit)} · ${currencySymbol(it.currency)}${ledgerMath.round(Number(it.price)).toFixed(2)}</small></div>
         ${isManagerUp() ? '<button class="btn-ghost" data-action="unlock">解锁</button>' : ""}
       `;
       const unlockBtn = div.querySelector('[data-action="unlock"]');
@@ -3193,7 +3481,7 @@ function renderManageList() {
     } else {
       div.innerHTML = `
         <input type="checkbox" class="item-select-checkbox" ${selectedItemIdsForDelete.has(it.id) ? "checked" : ""}>
-        <div class="name">${it.name} <small>${it.unit} · ${currencySymbol(it.currency)}${Number(it.price).toFixed(2)}</small></div>
+        <div class="name">${escaped(it.name)} <small>${escaped(it.unit)} · ${currencySymbol(it.currency)}${ledgerMath.round(Number(it.price)).toFixed(2)}</small></div>
         ${isManagerUp() ? '<button class="btn-ghost" data-action="lock">锁定</button>' : ""}
         <button class="btn-ghost" data-action="edit">编辑</button>
         <button class="btn-ghost" data-action="delete">删除</button>
@@ -3214,53 +3502,66 @@ function renderManageList() {
 }
 
 async function deleteSelectedItemsHandler() {
+  const version = pageVersion;
   if (selectedItemIdsForDelete.size === 0) { alert("先勾选要删除的物品。"); return; }
   const names = items.filter(it => selectedItemIdsForDelete.has(it.id)).map(it => it.name);
   const preview = names.slice(0, 15).join("、") + (names.length > 15 ? " 等" : "");
   if (!confirm(`删除选中的 ${names.length} 个物品?历史记录里名字还会保留,但不能再录入它们的数据了。\n\n${preview}`)) return;
   try {
     const result = await apiPost("deleteItemsBulk", { categoryId: currentCategory.id, itemIds: Array.from(selectedItemIdsForDelete) });
+    if (version !== pageVersion) return;
     selectedItemIdsForDelete.clear();
     let msg = `已删除 ${result.deletedCount} 个`;
     if (result.skippedLocked && result.skippedLocked.length) msg += `,跳过 ${result.skippedLocked.length} 个已锁定的`;
     alert(msg);
     await loadItemsAndStock();
   } catch (err) {
+    if (version !== pageVersion) return;
     alert("批量删除失败: " + err.message);
   }
 }
 
 async function lockItemHandler(item) {
+  const version = pageVersion;
   try {
     await apiPost("lockItem", { categoryId: currentCategory.id, itemId: item.id });
+    if (version !== pageVersion) return;
     await loadItemsAndStock();
   } catch (err) {
+    if (version !== pageVersion) return;
     alert("锁定失败: " + err.message);
   }
 }
 
 async function unlockItemHandler(item) {
+  const version = pageVersion;
   const password = prompt(`解锁「${item.name}」需要输入管理员密码:`);
   if (!password) return;
   try {
     await apiPost("unlockItem", { categoryId: currentCategory.id, itemId: item.id, password });
+    if (version !== pageVersion) return;
     await loadItemsAndStock();
   } catch (err) {
+    if (version !== pageVersion) return;
     alert("解锁失败: " + err.message);
   }
 }
 
 async function deleteItemHandler(item) {
+  const version = pageVersion;
   if (!confirm(`删除物品「${item.name}」?历史记录里这个物品的名字还会保留,但不能再录入它的数据了。`)) return;
   try {
     await apiPost("deleteItem", { categoryId: currentCategory.id, itemId: item.id });
+    if (version !== pageVersion) return;
     await loadItemsAndStock();
   } catch (err) {
+    if (version !== pageVersion) return;
     alert("删除失败: " + err.message);
   }
 }
 
 function toggleItemEdit(item, rowDiv) {
+  const version = pageVersion;
   if (rowDiv.dataset.editing === "1") {
     renderManageList();
     return;
@@ -3269,8 +3570,8 @@ function toggleItemEdit(item, rowDiv) {
   const currencyOptions = CURRENCIES.map(c => `<option value="${c.code}" ${c.code === item.currency ? "selected" : ""}>${c.name} ${c.code}</option>`).join("");
   rowDiv.innerHTML = `
     <div class="add-item-form" style="flex:1;">
-      <input class="name" value="${item.name}" data-f="name">
-      <input class="unit" value="${item.unit}" data-f="unit">
+      <input class="name" value="${escaped(item.name)}" data-f="name">
+      <input class="unit" value="${escaped(item.unit)}" data-f="unit">
       <input class="price" type="number" step="0.01" value="${item.price}" data-f="price">
       <select class="price" data-f="currency">${currencyOptions}</select>
     </div>
@@ -3287,8 +3588,10 @@ function toggleItemEdit(item, rowDiv) {
     if (!name) { alert("名称不能为空"); return; }
     try {
       await apiPost("updateItem", { categoryId: currentCategory.id, itemId: item.id, name, unit, price, currency });
+      if (version !== pageVersion) return;
       await loadItemsAndStock();
     } catch (err) {
+    if (version !== pageVersion) return;
       alert("保存失败: " + err.message);
     }
   });
@@ -3296,6 +3599,7 @@ function toggleItemEdit(item, rowDiv) {
 }
 
 async function addItem() {
+  const version = pageVersion;
   const name = document.getElementById("newItemName").value.trim();
   const unit = document.getElementById("newItemUnit").value.trim() || "个";
   const price = parseFloat(document.getElementById("newItemPrice").value) || 0;
@@ -3305,6 +3609,7 @@ async function addItem() {
   if (!name) return;
   try {
     await apiPost("addItem", { categoryId: currentCategory.id, name, unit, price, currency, startingStock });
+    if (version !== pageVersion) return;
     document.getElementById("newItemName").value = "";
     document.getElementById("newItemUnit").value = "";
     document.getElementById("newItemPrice").value = "";
@@ -3331,7 +3636,7 @@ function openImportPreviewModal(items, categoryName) {
     const defaultCurrency = settlementCurrency || "CNY";
     card.innerHTML = `
       <div style="padding:16px 20px;border-bottom:1px solid var(--paper-dim);">
-        <div style="font-weight:700;">确认导入到「${categoryName}」(${items.length} 个物品)</div>
+        <div style="font-weight:700;">确认导入到「${escaped(categoryName)}」(${items.length} 个物品)</div>
         <div class="hint" style="margin-top:4px;">检查每行的货币,没识别出来的默认用「${defaultCurrency}」,可以改。</div>
       </div>
       <div id="importPreviewRows" style="overflow-y:auto;padding:8px 20px;flex:1;"></div>
@@ -3347,8 +3652,8 @@ function openImportPreviewModal(items, categoryName) {
       row.style.cssText = "padding:8px 0;border-bottom:1px solid var(--paper-dim);";
       row.innerHTML = `
         <div class="name" style="flex:1;min-width:0;">
-          ${it.name}
-          <small>${it.unit || "个"}${it.price !== undefined && it.price !== null && it.price !== "" ? " · " + it.price : ""}</small>
+          ${escaped(it.name)}
+          <small>${escaped(it.unit || "个")}${it.price !== undefined && it.price !== null && it.price !== "" ? " · " + it.price : ""}</small>
         </div>
         <select data-idx="${idx}" style="flex-shrink:0;"></select>
       `;
@@ -3377,15 +3682,19 @@ function openImportPreviewModal(items, categoryName) {
 // 里逐个设置,见 itemsSettingsCard 里的说明文案。用 SheetJS(xlsx.js,head 里
 // CDN 引入)在浏览器端直接解析,不用先转 CSV 也不用后端多跑一趟。
 async function handleImportItemsFile(file) {
+  const version = pageVersion, category = currentCategory;
+  if (!category || !categoryReady) return;
   const statusEl = document.getElementById("importItemsStatus");
   statusEl.className = "status-line"; statusEl.textContent = "解析中…";
   let rows;
   try {
-    const buf = await file.arrayBuffer();
+    const [buf] = await Promise.all([file.arrayBuffer(), ensureExcel()]);
+    if (version !== pageVersion) return;
     const wb = XLSX.read(buf, { type: "array" });
     const sheet = wb.Sheets[wb.SheetNames[0]];
     rows = XLSX.utils.sheet_to_json(sheet, { header: 1, blankrows: false });
   } catch (err) {
+    if (version !== pageVersion) return;
     statusEl.className = "status-line error"; statusEl.textContent = "文件解析失败: " + err.message;
     return;
   }
@@ -3406,18 +3715,21 @@ async function handleImportItemsFile(file) {
     statusEl.className = "status-line error"; statusEl.textContent = "没有解析到任何物品名称,检查一下表格格式。";
     return;
   }
-  const confirmed = await openImportPreviewModal(parsed, currentCategory.name);
+  const confirmed = await openImportPreviewModal(parsed, category.name);
+  if (version !== pageVersion) return;
   if (!confirmed) {
     statusEl.className = "status-line"; statusEl.textContent = "";
     return;
   }
   try {
-    const result = await apiPost("addItemsBulk", { categoryId: currentCategory.id, items: confirmed });
+    const result = await apiPost("addItemsBulk", { categoryId: category.id, items: confirmed });
+    if (version !== pageVersion) return;
     let msg = `导入完成:新增 ${result.added.length} 个`;
     if (result.skipped.length) msg += `,跳过 ${result.skipped.length} 个已存在的(${result.skipped.join("、")})`;
     statusEl.className = "status-line"; statusEl.textContent = msg;
     await loadItemsAndStock();
   } catch (err) {
+    if (version !== pageVersion) return;
     statusEl.className = "status-line error"; statusEl.textContent = "导入失败: " + err.message;
   }
 }
@@ -3428,15 +3740,19 @@ async function handleImportItemsFile(file) {
 // Apps Script 的 Script Property 里,前端代码和浏览器都碰不到。导入前一样有
 // 预览确认这一步,AI 判断错了不会直接污染库存表。
 async function handleAiImportItemsFile(file) {
+  const version = pageVersion, category = currentCategory;
+  if (!category || !categoryReady) return;
   const statusEl = document.getElementById("aiImportItemsStatus");
   statusEl.className = "status-line"; statusEl.textContent = "解析表格中…";
   let rawRows;
   try {
-    const buf = await file.arrayBuffer();
+    const [buf] = await Promise.all([file.arrayBuffer(), ensureExcel()]);
+    if (version !== pageVersion) return;
     const wb = XLSX.read(buf, { type: "array" });
     const sheet = wb.Sheets[wb.SheetNames[0]];
     rawRows = XLSX.utils.sheet_to_json(sheet, { header: 1, blankrows: false });
   } catch (err) {
+    if (version !== pageVersion) return;
     statusEl.className = "status-line error"; statusEl.textContent = "文件解析失败: " + err.message;
     return;
   }
@@ -3447,9 +3763,11 @@ async function handleAiImportItemsFile(file) {
   statusEl.textContent = "AI 识别中,可能要几秒…";
   let items;
   try {
-    const result = await apiPost("aiParseImportRows", { rawRows });
+    const result = await apiPost("aiParseImportRows", { rawRows, categoryId: category.id });
+    if (version !== pageVersion) return;
     items = (result.items || []).map(it => ({ name: it.name, unit: it.unit || undefined, price: it.price, currency: it.currency || undefined }));
   } catch (err) {
+    if (version !== pageVersion) return;
     statusEl.className = "status-line error"; statusEl.textContent = "AI 识别失败: " + err.message;
     return;
   }
@@ -3458,26 +3776,28 @@ async function handleAiImportItemsFile(file) {
     statusEl.className = "status-line error"; statusEl.textContent = "AI 没有识别到任何物品,换固定格式导入试试。";
     return;
   }
-  const confirmed = await openImportPreviewModal(items, currentCategory.name);
+  const confirmed = await openImportPreviewModal(items, category.name);
+  if (version !== pageVersion) return;
   if (!confirmed) {
     statusEl.className = "status-line"; statusEl.textContent = "";
     return;
   }
   try {
-    const result = await apiPost("addItemsBulk", { categoryId: currentCategory.id, items: confirmed });
+    const result = await apiPost("addItemsBulk", { categoryId: category.id, items: confirmed });
+    if (version !== pageVersion) return;
     let msg = `导入完成:新增 ${result.added.length} 个`;
     if (result.skipped.length) msg += `,跳过 ${result.skipped.length} 个已存在的(${result.skipped.join("、")})`;
     statusEl.className = "status-line"; statusEl.textContent = msg;
     await loadItemsAndStock();
   } catch (err) {
+    if (version !== pageVersion) return;
     statusEl.className = "status-line error"; statusEl.textContent = "导入失败: " + err.message;
   }
 }
 
 // ---------- 登录 / 首次设置管理员账号 ----------
-const REMEMBER_USERNAME_KEY = "inv_remember_username_v1";
-const AUTOLOGIN_KEY = "inv_autologin_v1"; // {username, password},明文存在浏览器本地——
-// 图的就是"下次不用再输",这是用户自己选的权衡,不是每个账号都必须开。
+// 旧键 inv_* 与同源的「库存登记」共用，无法确认归属，禁止读取密码或清除其他应用的值。
+const REMEMBER_USERNAME_KEY = "inventory_butler_username_v2";
 
 async function initLoginView() {
   const hasAdminFlag = (await apiGet("hasAdmin", {})).hasAdmin;
@@ -3488,7 +3808,7 @@ async function initLoginView() {
     document.getElementById("loginUsername").value = rememberedUsername;
     document.getElementById("rememberUsernameCheck").checked = true;
   }
-  document.getElementById("autoLoginCheck").checked = !!localStorage.getItem(AUTOLOGIN_KEY);
+
 }
 
 async function afterLogin(user) {
@@ -3552,11 +3872,7 @@ document.getElementById("loginBtn").addEventListener("click", async () => {
     } else {
       localStorage.removeItem(REMEMBER_USERNAME_KEY);
     }
-    if (document.getElementById("autoLoginCheck").checked) {
-      localStorage.setItem(AUTOLOGIN_KEY, JSON.stringify({ username, password }));
-    } else {
-      localStorage.removeItem(AUTOLOGIN_KEY);
-    }
+
     saveSession(result.token, result.user);
     await afterLogin(result.user);
   } catch (err) {
@@ -3576,6 +3892,7 @@ function populateStoreSelect(select, storesList) {
 }
 
 async function loadAccounts() {
+  const version = pageVersion;
   // 管理员看的是跨门店全局列表(每个账号可能在好几个门店、各自角色不一样),
   // 不按 currentStore 过滤;非管理员(经理/班长/员工)只能看"当前这个门店"
   // 跟自己同店的人,必须传 storeId(见 data.js listUsers 的权限设计)。
@@ -3584,6 +3901,7 @@ async function loadAccounts() {
     apiGet("listUsers", storeId ? { storeId } : {}),
     apiGet("listStores", {}),
   ]);
+  if (version !== pageVersion || currentViewName !== "accounts") return;
   accountsStoresList = storesResp.stores;
   renderAccountsList(usersResp.users, accountsStoresList);
   populateStoreSelect(document.getElementById("newEmpStore"), accountsStoresList);
@@ -3613,7 +3931,7 @@ function renderAccountsList(users, storesList) {
     row.className = "row";
     row.style.cursor = "pointer";
     row.innerHTML = `
-      <div class="name">${u.displayName} <small>${summary}</small></div>
+      <div class="name">${escaped(u.displayName)} <small>${summary}</small></div>
       <span style="color:var(--gold-dark);font-size:18px;flex-shrink:0;">›</span>
     `;
     row.addEventListener("click", () => openAccountDetail(u));
@@ -3638,13 +3956,15 @@ function openAccountDetail(u) {
 // 调这个,不能只改本地状态就当完事——移除门店授权可能连带把整个账号删掉,
 // 这种情况下"这个人"已经不存在了,detail 页留不住,退回列表页)。
 async function refreshAccountDetail() {
+  const version = pageVersion, selected = currentAccountUser;
   const storeId = isAdmin() ? undefined : (currentStore ? currentStore.id : undefined);
   const [usersResp, storesResp] = await Promise.all([
     apiGet("listUsers", storeId ? { storeId } : {}),
     apiGet("listStores", {}),
   ]);
+  if (version !== pageVersion || currentViewName !== "account-detail" || selected !== currentAccountUser) return;
   accountsStoresList = storesResp.stores;
-  const updated = usersResp.users.find(x => x.id === currentAccountUser.id);
+  const updated = usersResp.users.find(x => sameId(x.id, currentAccountUser.id));
   if (!updated) {
     showView("accounts");
     renderAccountsList(usersResp.users, accountsStoresList);
@@ -3914,28 +4234,15 @@ function makeCollapsible(cardEl, { defaultOpen = true } = {}) {
   if (saved && saved.token && saved.user) {
     authToken = saved.token;
     try {
-      await afterLogin(saved.user);
+      const { user } = await apiGet("currentUser", {});
+      saveSession(saved.token, user);
+      await afterLogin(user);
       return;
     } catch (err) {
       clearSession();
     }
   }
-  // 没有有效的登录态(第一次打开,或者 14 天的 session 过期了)——如果之前
-  // 勾过"自动登录",在这里用存的账号密码直接重新登一次,不用用户再动手。
-  // 密码不对了(比如管理员改过)就把这份自动登录清掉,退回正常登录页,
-  // 不要一直静默重试报错。
-  const autoLoginRaw = localStorage.getItem(AUTOLOGIN_KEY);
-  if (autoLoginRaw) {
-    try {
-      const { username, password } = JSON.parse(autoLoginRaw);
-      const result = await apiPost("login", { username, password });
-      saveSession(result.token, result.user);
-      await afterLogin(result.user);
-      return;
-    } catch (err) {
-      localStorage.removeItem(AUTOLOGIN_KEY);
-    }
-  }
+
   showView("login");
   await initLoginView();
 })();

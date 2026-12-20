@@ -1,35 +1,21 @@
-const CACHE_NAME = "kucun-guanjia-v13";
-const ASSETS = [
-  "./index.html",
-  "./config.js",
-  "./manifest.json",
-  "./icon-192.png",
-  "./icon-512.png"
-];
-
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
-  );
-  self.skipWaiting();
-});
-
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
-  );
-  self.clients.claim();
-});
-
-// 网页外壳走缓存优先(离线可开),API 请求(Google Script)始终走网络
-self.addEventListener("fetch", (event) => {
+const CACHE_NAME = "kucun-guanjia-v14";
+const ASSETS = ["./index.html", "./config.js", "./manifest.json", "./icon-192.png", "./icon-512.png"];
+self.addEventListener("install", event => event.waitUntil((async () => {
+  const cache = await caches.open(CACHE_NAME);
+  await cache.addAll(ASSETS.map(path => new Request(new URL(path, self.location.href), { cache: "reload" })));
+  await self.skipWaiting();
+})()));
+self.addEventListener("activate", event => event.waitUntil((async () => {
+  const keys = await caches.keys();
+  await Promise.all(keys.filter(k => /^kucun-guanjia-v\d+$/.test(k) && k !== CACHE_NAME).map(k => caches.delete(k)));
+  await self.clients.claim();
+})()));
+self.addEventListener("fetch", event => {
   const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin) {
-    return; // 交给网络,不缓存 Google Script 请求
-  }
-  event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request))
-  );
+  const scope = self.registration.scope;
+  if (event.request.method !== "GET" || !url.href.startsWith(scope)) return;
+  const path = url.pathname.slice(new URL(scope).pathname.length) || "index.html";
+  if (!ASSETS.includes("./" + path)) return;
+  event.respondWith(caches.open(CACHE_NAME).then(async cache =>
+    (await cache.match(new URL(path, scope))) || fetch(event.request)));
 });

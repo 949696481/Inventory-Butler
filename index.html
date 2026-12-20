@@ -157,13 +157,13 @@
         <h2>下载 Windows 版</h2>
         <a class="cta" href="https://github.com/949696481/Inventory-Butler/releases/latest/download/InventoryButler-Windows.exe">下载 →</a>
         <p class="hint">
-          看到"不安全"或"病毒"提示是正常的，软件没有购买付费签名证书，不是真的有病毒。
+          Windows 版尚未签名。请核对下载来源和文件校验值。
           <details>
-            <summary>遇到提示怎么办？</summary>
+            <summary>如何核对下载文件？</summary>
             <ol>
-              <li>浏览器下方出现"不常用的下载"提示 → 点旁边的"..." 选"保留"（或"仍要下载"）</li>
-              <li>双击打开时出现"Windows 已保护你的电脑" → 点左下角"更多信息" → 再点"仍要运行"</li>
-              <li>如果文件下载后又不见了（被杀毒软件删除）→ 打开"Windows 安全中心" → "病毒和威胁防护" → "保护历史记录"，找到被隔离的文件点"还原"；再进"病毒和威胁防护设置" → "排除项"，把下载文件夹加进去，然后重新下载一次</li>
+              <li>在<a href="https://github.com/949696481/Inventory-Butler/releases/latest">发布页</a>查看版本和 SHA-256 校验值。</li>
+              <li>在下载目录打开 PowerShell，运行 <code style="overflow-wrap:anywhere">Get-FileHash .\InventoryButler-Windows.exe</code>，与发布页核对。</li>
+              <li>如果校验值不一致或系统提示风险，请先停止安装并联系管理员。</li>
             </ol>
           </details>
         </p>
@@ -171,14 +171,13 @@
     </div>
   </div>
   <script>
-    // 早期版本曾经在根目录注册过 service worker,清一下残留注册/缓存,避免
-    // 旧版本一直挡在新内容前面(见 sw.js 里的说明)。
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => r.unregister()));
-    }
-    if ("caches" in window) {
-      caches.keys().then((keys) => keys.forEach((k) => caches.delete(k)));
-    }
-  </script>
+// 只清理这个下载入口过去注册的根作用域，不碰 app/ 或同源的其他应用。
+if ("serviceWorker" in navigator) {
+  const root = new URL("./", location.href).href;
+  navigator.serviceWorker.getRegistrations().then(regs => Promise.all(
+    regs.filter(reg => reg.scope === root).map(reg => reg.unregister())
+  )).catch(() => {});
+}
+</script>
 </body>
 </html>
