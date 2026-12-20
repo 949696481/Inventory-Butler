@@ -570,6 +570,14 @@
     background: var(--gold-dark);
     margin-top: 2px;
   }
+  .dairy-review:empty { display: none; }
+  .dairy-review { margin: 10px 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+  .dairy-tip { background: #fff7e6; color: #74480b; padding: 10px 12px; border-radius: 10px; margin-top: 6px; }
+  .dairy-tip strong { display: block; margin-bottom: 2px; }
+  .dairy-tip[data-level="2"], .dairy-tip[data-level="3"] { background: #fff0ea; color: #913616; }
+  .dairy-check { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 6px; cursor: pointer; color: var(--ink); font-size: 14px; font-weight: 600; }
+  .dairy-check input[type="checkbox"] { width: 20px; height: 20px; margin: 0; padding: 0; flex: none; accent-color: var(--gold-dark); }
+  .dairy-check:focus-within { outline: 2px solid var(--gold); border-radius: 6px; }
 </style>
 </head>
 <body>
@@ -724,6 +732,7 @@
       <div id="noFieldsHint" class="empty" style="display:none;">这个分类还没有配置录入字段,点上面"管理字段"添加</div>
       <div id="noItemsHint" class="empty" style="display:none;">还没有添加任何物品,请在下方"物品设置"里添加</div>
       <button class="btn-primary" id="calcBtn" style="display:none;">计算今日消耗</button>
+      <div id="dairyDraft" class="dairy-review" aria-live="polite"></div>
       <button class="btn-primary" id="saveDirectBtn" style="display:none;">保存</button>
       <div class="status-line" id="directSaveStatus"></div>
     </div>
@@ -736,11 +745,12 @@
           <div class="value" id="resCount">0</div>
         </div>
         <div class="stat">
-          <div class="label">预计花费</div>
+          <div class="label" id="resCostLabel">预计花费</div>
           <div class="value cost" id="resCost">¥0.00</div>
         </div>
       </div>
       <div id="resultLines" style="margin-top:12px;"></div>
+      <div id="dairyToday" class="dairy-review" aria-live="polite"></div>
       <button class="btn-primary" id="saveBtn">保存记录</button>
       <div class="status-line" id="saveStatus"></div>
     </div>
@@ -931,6 +941,7 @@
     <h2><span>编辑记录 <span class="hint" id="editEntryHint"></span></span> <button class="btn-ghost" id="cancelEditBtn">取消</button></h2>
     <div id="editEntryFields"></div>
     <button class="btn-primary" id="saveEditBtn">保存修改</button>
+      <div id="dairyEdit" class="dairy-review" aria-live="polite"></div>
     <div class="status-line" id="editStatus"></div>
     <button class="btn-ghost" id="toggleHistoryVersionsBtn" style="margin-top:10px;display:none;">历史版本</button>
     <div id="entryHistoryList" style="display:none;margin-top:8px;"></div>
@@ -956,6 +967,8 @@ const escaped = v => String(v ?? "").replace(/[&<>"']/g, x => ({
 })[x]);
 function invalidatePreview() {
   lastComputed = null;
+  byId("dairyDraft").replaceChildren();
+  byId("dairyToday").replaceChildren();
   byId("resultCard").style.display = "none";
 }
 function leaveCategory() {
@@ -981,6 +994,9 @@ function leaveCategory() {
   }
   for (const id of ["calcBtn","saveBtn","saveDirectBtn","saveEditBtn"]) byId(id).disabled = false;
   byId("saveBtn").textContent = "保存记录";
+  byId("dairyEdit").replaceChildren();
+  byId("saveEditBtn").textContent = "保存修改";
+  byId("editEntryFields").inert = false;
   byId("saveDirectBtn").textContent = "保存";
   for (const id of ["stockSummaryCard","noteEntrySection","entryTableWrap","calcBtn","saveDirectBtn","currencyCard"]) {
     byId(id).style.display = "none";
@@ -1142,6 +1158,144 @@ function inventoryMath() {
 }
 const ledgerMath = inventoryMath();
 // END inventoryMath
+
+// BEGIN dairyReview
+// 仅试点原奶制品分类。不同门店的同名分类不启用。只读已加载的快照。
+const DAIRY_PILOT_ID = "cat_1783824924908";
+function dairyEnabled() {
+  return !!currentCategory && sameId(currentCategory.id, DAIRY_PILOT_ID) &&
+    stockFieldId != null && incomingFieldId != null;
+}
+function dairyMedian(numbers) {
+  if (!numbers.length) return null;
+  const a = numbers.slice().sort((x,y) => x-y);
+  return (a[Math.floor((a.length-1)/2)] + a[Math.floor(a.length/2)]) / 2;
+}
+// records 来自 ledgerMath.timeline，result 使用与提交相同的空白沿用、进货累加和用量计算。
+function dairyWarning(records, date, result, unit) {
+  const { stock, incoming, usage } = result;
+  if (stock < 0 || incoming < 0) return { level: 3, text: "请填写非负的进货和盘点数量。未盘点可留空。" };
+  if (stock == null) return null;
+  const before = records.filter(x => x.date < date && x.stock != null);
+  const previous = before.at(-1);
+  const days = (a,b) => Math.round((Date.parse(a)-Date.parse(b))/86400000);
+  const tips = [];
+  let level = 1;
+  if (previous && usage != null) {
+    const gap = days(date,previous.date), daily = [];
+    for (let i = before.length-1; i > 0 && daily.length < 28; i--) {
+      const row = before[i], prior = before[i-1];
+      if (days(row.date,prior.date) !== 1) continue;
+      const used = ledgerMath.add(prior.stock,row.incoming,-row.stock);
+      if (used >= 0) daily.push(used);
+    }
+    const typical = dairyMedian(before.slice(-28).map(x => x.stock));
+    const median = dairyMedian(daily);
+    const mad = dairyMedian(daily.map(x => Math.abs(x-median)));
+    const ready = daily.length >= 14;
+    const high = v => ready && v >= 2*median && v-median >= Math.max(5,4.5*mad);
+    const plausible = value => before.length >= 14 && typical > 0 && value >= 0.3*typical && value <= 1.6*typical;
+    const lostZero = stock > 0 && stock <= 0.15*typical && plausible(stock*10);
+    const extraZero = stock >= 5*typical && plausible(stock/10);
+    const swapped = gap === 1 && ready && incoming > 0 && stock !== incoming &&
+      Math.abs(usage-median) >= Math.max(5,4.5*mad) &&
+      Math.abs(usage+2*(stock-incoming)-median) <= Math.max(2,2*mad);
+    const swapHint = "请核对进货和晚盘是否填反。";
+    if (usage < 0) {
+      // 跨日也复核极端多零。除以十后还需落在常见区间，差额至少达到通常整份结存。
+      if ((gap === 1 && usage < -1) ||
+          (gap > 1 && extraZero && -usage >= Math.max(5,typical))) level = 2;
+      tips.push("晚盘比上次结存加已登记进货多 " + (-usage) + unit + "。" +
+        (extraZero ? "请核对是否多写了一个 0，再查进货单。" : swapped ? swapHint :
+          gap === 1 ? "请核对进货、调拨和晚盘。" : "中间有日期未盘，请核对期间进货和调拨。"));
+    } else if (gap === 1 && high(usage)) {
+      level = 2;
+      tips.push("当天推算用量 " + usage + unit + "，近期单日中位数 " + median + unit + "。" +
+        (swapped ? swapHint : lostZero ? "请核对晚盘是否少写了一个 0。" : "请核对单位、进货和晚盘。活动日可按实保留。"));
+    } else if (swapped) {
+      tips.push("推算用量 " + usage + unit + "，近期单日中位数 " + median + unit + "。" + swapHint);
+    } else if (gap > 1 && gap <= 3 && high(usage/gap)) {
+      tips.push(gap + " 天推算共用 " + usage + unit + "，平时每天约 " + median + unit + "。请核对期间的进货和盘点。");
+    }
+    if (gap > 1 && lostZero) {
+      tips.push("距上次盘点 " + gap + " 天，近期晚盘中位数 " + typical + unit + "。本次只有 " + stock + unit + "，请核对是否少写了一个 0。");
+    }
+  }
+  // 补录时仅比较已经登记的下一次盘点。
+  if (result.next?.usage < 0) {
+    const next = records.find(x => x.date > date && x.stock != null);
+    if (next) tips.push(next.date.slice(5) + " 已登记的晚盘比这次结存加期间进货多 " +
+      (-result.next.usage) + unit + "。请一起核对。");
+  }
+  return tips.length ? { level, text: tips.join(" ") } : null;
+}
+// END dairyReview
+
+function dairyNotice(item, records, date, result) {
+  const old = records.find(r => r.date === date);
+  if (old && old.stock === result.stock && old.incoming === result.incoming) return null;
+  const tip = dairyWarning(records, date, result, item.unit || "件");
+  return tip && { ...tip, name: item.name };
+}
+function checkDairyEntry(entry, date) {
+  const item = items.find(it => sameId(it.id,entry.itemId));
+  if (!item) return null;
+  const rows = Object.values(historyRowsByDate).flat().filter(r => sameId(r.itemId,entry.itemId));
+  const records = ledgerMath.timeline(rows, stockFieldId, incomingFieldId);
+  const result = ledgerMath.calculate(records, date, entry.values, stockFieldId, incomingFieldId, item.totalStock, item.price);
+  const old = records.find(r => r.date === date);
+  return {
+    notice: dairyNotice(item, records, date, result),
+    preview: [{ itemId: item.id, usage: result.usage, cost: result.cost }],
+    expectedConflicts: old ? [{ itemId: item.id, editedAt: old.editedAt || null }] : []
+  };
+}
+function showDairyReview(id, notices) {
+  const box = byId(id);
+  box.replaceChildren();
+  for (const n of notices) {
+    const tip = document.createElement("div"), title = document.createElement("strong");
+    tip.className = "dairy-tip";
+    tip.dataset.level = String(n.level);
+    title.textContent = n.name + " · " + ["","轻提示","请核对","请更正"][n.level];
+    tip.append(title,document.createTextNode(n.text));
+    box.append(tip);
+  }
+  const count = notices.filter(n => n.level === 2).length;
+  if (id === "dairyDraft" || !count || notices.some(n => n.level === 3)) return;
+  const label = document.createElement("label"), check = document.createElement("input");
+  label.className = "dairy-check";
+  check.type = "checkbox";
+  check.autocomplete = "off";
+  label.append(check,document.createTextNode("已核对 " + count + " 项，按实盘数量保存"));
+  check.addEventListener("change", () => {
+    byId(id === "dairyEdit" ? "editStatus" : "saveStatus").textContent = "";
+  });
+  box.append(label);
+}
+function dairyReady(id, status) {
+  const panel = byId(id), check = panel.querySelector("input");
+  const invalid = panel.querySelector('[data-level="3"]');
+  if (!invalid && (!check || check.checked)) return true;
+  status.className = "status-line error";
+  status.textContent = invalid ? "请修正数量后再保存。" : "请修改数量，或核对后勾选确认。";
+  if (check) check.focus({preventScroll:true});
+  panel.scrollIntoView({ block:"center" });
+  return false;
+}
+function badQuantity(scope) {
+  return [...byId(scope).querySelectorAll("input[data-field]")].some(inp =>
+    (sameId(inp.dataset.field,stockFieldId) || sameId(inp.dataset.field,incomingFieldId)) && inp.validity.badInput);
+}
+function showDairyDraft(itemId) {
+  if (!dairyEnabled() || !categoryReady || saving || lastComputed) return;
+  const entry = draftEntries().find(x => sameId(x.itemId,itemId));
+  if (!entry) return;
+  try {
+    const notice = checkDairyEntry(entry,todayStr())?.notice;
+    if (notice) showDairyReview("dairyDraft",[notice]);
+  } catch (err) { showSaveMessage(err.message,true); }
+}
 let items = [];
 let fields = [];              // 这个分类当前配置的录入字段 [{id,name,type,role}]
 let stockFieldId = null;      // fields 里 role==="stock_check" 的那个字段 id(可能没有)
@@ -2247,6 +2401,9 @@ function renderItemRows() {
   body.querySelectorAll("input").forEach(inp => {
     const { id, field } = inp.dataset;
     inp.value = todayInputs[id]?.[field] ?? "";
+    if (dairyEnabled() && (sameId(field,stockFieldId) || sameId(field,incomingFieldId))) {
+      inp.addEventListener("change", () => showDairyDraft(id));
+    }
     inp.addEventListener("input", () => {
       (todayInputs[id] ||= {})[field] = inp.value;
       invalidatePreview();
@@ -2268,6 +2425,13 @@ function draftEntries() {
 }
 function computeToday() {
   if (!categoryReady || saving) return;
+  byId("dairyDraft").replaceChildren();
+  if (dairyEnabled() && badQuantity("entryTableBody")) {
+    invalidatePreview();
+    showSaveMessage("请检查进货和晚盘的数字格式。",true);
+    return;
+  }
+  const notices = [];
   const lines = [], entries = draftEntries(), date = todayStr();
   let totalConverted = 0, count = 0, incomplete = false;
   const groups = new Map();
@@ -2283,6 +2447,10 @@ function computeToday() {
       const it = items.find(item => sameId(item.id, entry.itemId));
       const records = ledgerMath.timeline(groups.get(String(it.id)) || [], stockFieldId, incomingFieldId);
       const r = ledgerMath.calculate(records, date, entry.values, stockFieldId, incomingFieldId, it.totalStock, it.price);
+      if (dairyEnabled()) {
+        const n = dairyNotice(it,records,date,r);
+        if (n) notices.push(n);
+      }
       if (r.usage != null) {
         const converted = convertAmount(r.cost, it.currency);
         if (converted?.ok) totalConverted = ledgerMath.add(totalConverted, converted.value);
@@ -2299,11 +2467,14 @@ function computeToday() {
     return;
   }
   lastComputed = { date, entries, lines };
+  showDairyReview("dairyToday",notices);
+  byId("saveStatus").className = "status-line";
   byId("saveStatus").textContent = "";
 
   const resultCard = document.getElementById("resultCard");
   resultCard.style.display = "block";
   document.getElementById("resCount").textContent = count;
+  byId("resCostLabel").textContent = dairyEnabled() && lines.some(l => l.consumed < 0) ? "暂估金额（含差额）" : "预计花费";
   byId("resCost").textContent = incomplete ? "有金额未换算" : currencySymbol(settlementCurrency) + ledgerMath.round(totalConverted).toFixed(2);
 
   const linesEl = document.getElementById("resultLines");
@@ -2316,7 +2487,8 @@ function computeToday() {
     } else if (l.consumed === null) {
       div.innerHTML = `<span>${l.name}</span><span class="tag">缺少可靠基准，暂不计算消耗</span>`;
     } else if (l.consumed < 0) {
-      div.innerHTML = `<span>${l.name}</span><span class="tag restock">看起来补货了</span>`;
+      const difference = dairyEnabled() ? "晚盘高出 " + (-l.consumed) + l.unit : "看起来补货了";
+      div.innerHTML = `<span>${l.name}</span><span class="tag restock">${difference}</span>`;
     } else {
       div.innerHTML = `<span>${l.name} 用了 ${ledgerMath.round(l.consumed).toFixed(2)} ${l.unit}</span><span class="tag">${formatConverted(l.cost, l.currency)}</span>`;
     }
@@ -2350,6 +2522,7 @@ async function submitDraft(preview) {
     Object.hasOwn(noteDraft, key) && v !== ""));
   const btn = byId(preview ? "saveBtn" : "saveDirectBtn");
   const statusEl = byId(preview ? "saveStatus" : "directSaveStatus");
+  if (preview && dairyEnabled() && !dairyReady("dairyToday",statusEl)) return;
   if (!entries.length && !Object.keys(notes).length) {
     statusEl.className = "status-line error";
     statusEl.textContent = "还没有填写任何内容";
@@ -2587,6 +2760,7 @@ function renderStockSummary() {
 // 不算消耗。跟"编辑历史记录"(openEditEntry)共用同一个保存按钮,靠
 // editingIsQuickStockOverride 这个标记区分两条不同的保存路径。
 function editStockFor(item) {
+  byId("dairyEdit").replaceChildren();
   document.getElementById("editEntryHint").textContent = "直接修改总库存(不会生成消耗记录)";
   const container = document.getElementById("editEntryFields");
   container.innerHTML = `<div class="entry-item-name">${escaped(item.name)}</div><div class="entry-fields" id="editFieldsGrid"></div>`;
@@ -3276,6 +3450,7 @@ function openDayDetail(date, dayRows) {
 
 // ---------- 编辑一条历史记录:复用同一个 upsert,传一个过去的日期就是"编辑" ----------
 function openEditEntry(entry) {
+  byId("dairyEdit").replaceChildren();
   document.getElementById("editEntryHint").textContent = entry.date;
   const container = document.getElementById("editEntryFields");
   container.innerHTML = `<div class="entry-item-name">${escaped(entry.itemName)}</div><div class="entry-fields" id="editFieldsGrid"></div>`;
@@ -3293,6 +3468,10 @@ function openEditEntry(entry) {
     grid.appendChild(label);
   });
   editingEntry = { date: entry.date, itemId: entry.itemId, itemName: entry.itemName };
+  if (dairyEnabled()) {
+    const old = historyRowsByDate[entry.date]?.find(r => sameId(r.itemId,entry.itemId));
+    editingEntry.expectedConflicts = old ? [{itemId:entry.itemId, editedAt:old.editedAt || null}] : [];
+  }
   editingIsQuickStockOverride = false;
   editingIsNoteEntry = false;
   document.getElementById("editStatus").className = "status-line";
@@ -3306,6 +3485,7 @@ function openEditEntry(entry) {
 // 走 saveNoteEntries,不产生 usage/cost,也没有"历史版本"面板(那个是给物品
 // 记录用的,自定义条目暂时不需要那么复杂)。----------
 function openEditNoteEntry(date, noteField, currentValue) {
+  byId("dairyEdit").replaceChildren();
   document.getElementById("editEntryHint").textContent = date;
   const container = document.getElementById("editEntryFields");
   container.innerHTML = `<div class="entry-item-name">${escaped(noteField.name)}</div><div class="entry-fields" id="editFieldsGrid"></div>`;
@@ -3383,9 +3563,37 @@ function applyHistoryVersion(h) {
   });
   document.getElementById("editStatus").className = "status-line";
   document.getElementById("editStatus").textContent = "已填入历史版本,确认无误后点\"保存修改\"";
+  byId("dairyEdit").replaceChildren();
+  showEditCheck();
 }
 
+function editValues() {
+  return Object.fromEntries([...document.querySelectorAll("#editFieldsGrid input")].map(inp => [inp.dataset.field,inp.value]));
+}
+function reviewDairyEdit(values) {
+  const check = checkDairyEntry({itemId:editingEntry.itemId,values},editingEntry.date);
+  const panel = byId("dairyEdit");
+  const key = JSON.stringify([values,check]);
+  if (!panel.hasChildNodes() || panel.reviewKey !== key) {
+    showDairyReview("dairyEdit",check?.notice ? [check.notice] : []);
+    panel.reviewKey = key;
+  }
+  return check;
+}
+function showEditCheck() {
+  if (!editingEntry?.expectedConflicts || !dairyEnabled()) return;
+  try { reviewDairyEdit(editValues()); }
+  catch (err) { byId("editStatus").textContent = err.message; }
+}
+byId("editEntryFields").addEventListener("input", () => {
+  if (!editingEntry?.expectedConflicts) return;
+  byId("dairyEdit").replaceChildren();
+  byId("editStatus").textContent = "";
+});
+byId("editEntryFields").addEventListener("change",showEditCheck);
+
 document.getElementById("cancelEditBtn").addEventListener("click", () => {
+  byId("dairyEdit").replaceChildren();
   document.getElementById("editEntryCard").style.display = "none";
   editingEntry = null;
 });
@@ -3394,9 +3602,24 @@ document.getElementById("saveEditBtn").addEventListener("click", async () => {
   if (!editingEntry) return;
   const version = pageVersion, active = editingEntry, btn = byId("saveEditBtn");
   if (btn.disabled) return;
+  const statusEl = byId("editStatus");
+  const values = editValues();
+  let check = null;
+  if (dairyEnabled() && active.expectedConflicts) {
+    try {
+      if (badQuantity("editEntryFields")) throw new Error("请检查进货和晚盘的数字格式。");
+      check = reviewDairyEdit(values);
+      if (!dairyReady("dairyEdit",statusEl)) return;
+    } catch (err) {
+      statusEl.className = "status-line error";
+      statusEl.textContent = err.message;
+      return;
+    }
+  }
   btn.disabled = true;
+  btn.textContent = "保存中…";
+  byId("editEntryFields").inert = true;
   let committed = false;
-  const statusEl = document.getElementById("editStatus");
   statusEl.className = "status-line"; statusEl.textContent = "保存中…";
   try {
     if (editingIsNoteEntry) {
@@ -3413,17 +3636,20 @@ document.getElementById("saveEditBtn").addEventListener("click", async () => {
         value: raw === "" ? null : parseFloat(raw),
       });
     } else {
-      const values = {};
-      document.querySelectorAll("#editFieldsGrid input").forEach(inp => {
-        values[inp.dataset.field] = inp.value;
-      });
       const item = items.find(it => sameId(it.id, editingEntry.itemId));
-      // 这里走的是"编辑记录",用户点进来的时候已经看到了当前这条记录本身,
-      // 不用再弹一次"已经有记录了"的确认——直接带 confirmOverwrite 跳过检查。
-      await apiPost("saveLogEntries", {
+      const payload = {
         categoryId: currentCategory.id, date: editingEntry.date, confirmOverwrite: true,
         entries: [{ itemId: editingEntry.itemId, itemName: editingEntry.itemName, values, price: item ? item.price : 0 }]
-      });
+      };
+      if (check) {
+        // saveDay 在网页和桌面都能传递原记录版本与预览，避免覆盖同事刚改的数量。
+        const saved = await apiPost("saveDay", { ...payload, notes:{},
+          expectedConflicts: active.expectedConflicts, preview: check.preview });
+        if (saved.needsConfirm) throw new Error("同事刚更新了这条记录，请重新打开分类核对后再保存。");
+        if (saved.status !== "ok") throw new Error("请核对历史记录。");
+      } else {
+        await apiPost("saveLogEntries",payload);
+      }
     }
     committed = true;
     if (version !== pageVersion || editingEntry !== active) return;
@@ -3441,7 +3667,11 @@ document.getElementById("saveEditBtn").addEventListener("click", async () => {
     statusEl.className = "status-line error";
     statusEl.textContent = committed ? "已保存，刷新失败，请重新打开分类。" : "未确认保存成功：" + err.message;
   } finally {
-    if (version === pageVersion) btn.disabled = false;
+    if (version === pageVersion) {
+      btn.disabled = false;
+      btn.textContent = "保存修改";
+      byId("editEntryFields").inert = false;
+    }
   }
 });
 
