@@ -578,6 +578,13 @@
   .dairy-check { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 6px; cursor: pointer; color: var(--ink); font-size: 14px; font-weight: 600; }
   .dairy-check input[type="checkbox"] { width: 20px; height: 20px; margin: 0; padding: 0; flex: none; accent-color: var(--gold-dark); }
   .dairy-check:focus-within { outline: 2px solid var(--gold); border-radius: 6px; }
+  .dairy-learn { background: #f7f3fc; border:1px solid #eee4fc; border-radius:12px; padding:11px 13px; margin:10px 0 14px; line-height:1.6; font-size:13px; color:var(--ink); }
+  .dairy-learn summary { color:var(--gold-dark); font-weight:650; cursor:pointer; }
+  .dairy-learn p { margin:6px 0 0; }
+  .dairy-learn p:last-child { color:var(--ink-dim); font-size:12px; }
+  .dairy-learn label { display:block; margin-top:9px; color:var(--ink); font-size:13px; overflow-wrap:anywhere; }
+  .dairy-learn select { width:100%; font-size:15px; min-height:40px; padding:8px 28px 8px 10px; color:var(--ink); border:1px solid #ddcdef; background-color:#fff; margin:4px 0 0; }
+  .dairy-learn b { color:var(--gold-dark); font-size:17px; display:block; margin:9px 0 4px; }
 </style>
 </head>
 <body>
@@ -699,6 +706,11 @@
 
     <div class="card" id="todayEntryCard">
       <h2><span>今天的记录 <span class="hint" id="dateLabel"></span></span> <button class="btn-ghost" id="manageFieldsBtn">管理字段</button></h2>
+      <details id="dairyLearning" class="dairy-learn" hidden>
+        <summary>查看学习依据</summary>
+        <label>商品<select id="dairyProduct"></select></label>
+        <div id="dairyEvidence" aria-live="polite"></div>
+      </details>
       <div id="fieldsManage" style="display:none;margin-bottom:14px;">
         <div id="currentFieldsList"></div>
         <div class="add-item-form">
@@ -751,6 +763,7 @@
       </div>
       <div id="resultLines" style="margin-top:12px;"></div>
       <div id="dairyToday" class="dairy-review" aria-live="polite"></div>
+      <div id="dairyReasons"></div>
       <button class="btn-primary" id="saveBtn">保存记录</button>
       <div class="status-line" id="saveStatus"></div>
     </div>
@@ -942,6 +955,7 @@
     <div id="editEntryFields"></div>
     <button class="btn-primary" id="saveEditBtn">保存修改</button>
       <div id="dairyEdit" class="dairy-review" aria-live="polite"></div>
+      <div id="dairyEditReasons"></div>
     <div class="status-line" id="editStatus"></div>
     <button class="btn-ghost" id="toggleHistoryVersionsBtn" style="margin-top:10px;display:none;">历史版本</button>
     <div id="entryHistoryList" style="display:none;margin-top:8px;"></div>
@@ -969,9 +983,15 @@ function invalidatePreview() {
   lastComputed = null;
   byId("dairyDraft").replaceChildren();
   byId("dairyToday").replaceChildren();
+  byId("dairyReasons").replaceChildren();
   byId("resultCard").style.display = "none";
 }
 function leaveCategory() {
+  dairyCache = null;
+  dairyPriorFlags.clear();
+  byId("dairyLearning").open = false;
+  byId("dairyLearning").hidden = true;
+  for (const id of ["dairyProduct","dairyEvidence","dairyEditReasons"]) byId(id).replaceChildren();
   ++pageVersion;
   ++requestVersion;
   ++ratesVersion;
@@ -1171,8 +1191,125 @@ function dairyMedian(numbers) {
   const a = numbers.slice().sort((x,y) => x-y);
   return (a[Math.floor((a.length-1)/2)] + a[Math.floor(a.length/2)]) / 2;
 }
-// records 来自 ledgerMath.timeline，result 使用与提交相同的空白沿用、进货累加和用量计算。
-function dairyWarning(records, date, result, unit) {
+const DAIRY_REVIEW = "__dairyReviewV1";
+const DAIRY_SPECIAL = new Set(["busy","promo","adjust"]);
+const dairyWeekday = date => new Date(date).getUTCDay();
+const dairyDays = (a,b) => (Date.parse(a) - Date.parse(b)) / 86400000;
+const dairyRound = x => Math.round(x*10)/10;
+// 一个商品、一个营业日只保留最后一次有效盘点。按营业日向前学习，历史补录不会看到未来样本。
+function dairySeries(records,date) {
+  const samples = [], events = [];
+  let previous;
+  for (const r of records) {
+    if (r.date >= date) break;
+    if (r.stock == null) continue;
+    const label = r.values?.[DAIRY_REVIEW];
+    if (DAIRY_SPECIAL.has(label) && dairyDays(date,r.date) <= 84) events.push(r.date);
+    if (previous && dairyDays(r.date,previous.date) === 1 && dairyDays(date,r.date) <= 84 &&
+        !DAIRY_SPECIAL.has(label) && r.stock >= 0 && previous.stock >= 0 && !(r.incoming < 0)) {
+      const usage = ledgerMath.add(previous.stock,r.incoming,-r.stock);
+      if (usage >= 0) samples.push({ date:r.date, weekday:dairyWeekday(r.date), usage, label });
+    }
+    previous = r;
+  }
+  return {samples,events};
+}
+// 三种候选估计。星期样本少时向整体中位数收缩，短期趋势用最近七次的中位数。
+function dairyEstimates(history,date) {
+  const tail = history.slice(-28).map(r=>r.usage);
+  const median = dairyMedian(tail);
+  const days = history.filter(r=>r.weekday===dairyWeekday(date) && dairyDays(date,r.date)<=84);
+  const weekday = dairyMedian(days.map(r=>r.usage));
+  const week = days.length >= 4 ? median + (weekday-median)*days.length/(days.length+4) : null;
+  const trend = tail.length >= 14 ? (median + dairyMedian(tail.slice(-7)))/2 : null;
+  return { count:days.length, weekday, estimates:[median,week,trend] };
+}
+function dairyFit(records,date) {
+  const {samples,events} = dairySeries(records,date);
+  const { count,weekday,estimates } = dairyEstimates(samples,date);
+  const daily = samples.slice(-28).map(r=>r.usage);
+  const base = estimates[0], mad = dairyMedian(daily.map(v=>Math.abs(v-base)));
+  // 只用当时已有的更早样本作滚动验证。至少 8 次可比预测且绝对误差下降 5% 才换模型。
+  const scores = [0,1,2].map(()=>({n:0,error:0,baseline:0}));
+  for (let j=Math.max(14,samples.length-28); j<samples.length; j++) {
+    const actual=samples[j];
+    const candidates=dairyEstimates(samples.slice(0,j),actual.date).estimates;
+    candidates.forEach((v,i)=>{
+      if (v == null) return;
+      scores[i].n++;
+      scores[i].error += Math.abs(actual.usage-v);
+      scores[i].baseline += Math.abs(actual.usage-candidates[0]);
+    });
+  }
+  let method=0, best=0.95;
+  for (const i of [1,2]) {
+    const s=scores[i];
+    if (estimates[i] != null && s.n>=8 && s.baseline>0 && s.error/s.baseline<best) {
+      method=i; best=s.error/s.baseline;
+    }
+  }
+  const feedback=samples.slice(-56);
+  const verified=feedback.filter(s=>s.label==="verified").length;
+  const corrected=feedback.filter(s=>s.label==="corrected").length;
+  const votes=verified+corrected;
+  // 只计明确标注的不同商品日。小样本收缩，最多上下调整 15%。
+  const offset=votes<3?0:Math.max(-0.15,Math.min(0.15,0.25*(verified-corrected)/(votes+6)));
+  const estimate=estimates[method];
+  const threshold=daily.length<14?null:estimate+Math.max(estimate,5,4.5*mad)*(1+offset);
+  return {samples,daily,base,mad,count,weekday,method,estimate,threshold,score:scores[method],
+    verified,corrected,offset,special:events.length,links:[]};
+}
+// 以同一天的用量秩计算相关性。对异常大数不敏感，常数序列没有证据。
+function dairyRanks(values) {
+  const order=values.map((v,i)=>({v,i})).sort((a,b)=>a.v-b.v);
+  const ranks=[];
+  for(let i=0;i<order.length;) {
+    let j=i+1;
+    while(j<order.length && order[j].v===order[i].v) j++;
+    for(let k=i;k<j;k++) ranks[order[k].i]=(i+j-order.length)/2;
+    i=j;
+  }
+  return ranks;
+}
+function dairyLink(a,b) {
+  const dates=new Map(a.samples.map(r=>[r.date,r.usage]));
+  const paired=b.samples.filter(r=>dates.has(r.date)).slice(-56);
+  if (paired.length<16) return null;
+  const x=dairyRanks(paired.map(r=>dates.get(r.date))), y=dairyRanks(paired.map(r=>r.usage));
+  const dot=(u,v)=>u.reduce((sum,n,i)=>sum+n*v[i],0);
+  const rho=dot(x,y)/Math.sqrt(dot(x,x)*dot(y,y));
+  return rho>=0.45?{rho,n:paired.length}:null;
+}
+function dairyTrain(timelines,date) {
+  const models=new Map();
+  for(const [id,rows] of timelines)models.set(String(id),dairyFit(rows,date));
+  const keys=[...models.keys()];
+  for(let i=0;i<keys.length;i++) for(let j=0;j<i;j++){
+    const a=models.get(keys[i]), b=models.get(keys[j]);
+    const link=dairyLink(a,b);
+    if (!link) continue;
+    a.links.push({id:keys[j],...link});
+    b.links.push({id:keys[i],...link});
+  }
+  for(const model of models.values()) model.links.sort((a,b)=>b.rho-a.rho);
+  return models;
+}
+function dairySignals(models,usage,names) {
+  const signals=new Map();
+  for (const [id,fit] of models) {
+    const steady=[],rising=[];
+    for (const link of fit.links) {
+      const other=models.get(link.id), used=usage.get(link.id);
+      if (used==null || used<0 || other.estimate<2 || other.threshold==null) continue;
+      const ratio=used/other.estimate;
+      if (ratio>=0.7 && ratio<=1.2) steady.push(names.get(link.id));
+      if (ratio>=1.35 && ratio<2.5) rising.push(names.get(link.id));
+    }
+    signals.set(id,{fit,steady,rising});
+  }
+  return signals;
+}
+function dairyWarning(records, date, result, unit, learned = null) {
   const { stock, incoming, usage } = result;
   if (stock < 0 || incoming < 0) return { level: 3, text: "请填写非负的进货和盘点数量。未盘点可留空。" };
   if (stock == null) return null;
@@ -1180,10 +1317,10 @@ function dairyWarning(records, date, result, unit) {
   const previous = before.at(-1);
   const days = (a,b) => Math.round((Date.parse(a)-Date.parse(b))/86400000);
   const tips = [];
-  let level = 1;
+  let level = 1, statistical = false;
   if (previous && usage != null) {
-    const gap = days(date,previous.date), daily = [];
-    for (let i = before.length-1; i > 0 && daily.length < 28; i--) {
+    const gap = days(date,previous.date), daily = learned?.fit.daily || [];
+    for (let i = before.length-1; !learned && i > 0 && daily.length < 28; i--) {
       const row = before[i], prior = before[i-1];
       if (days(row.date,prior.date) !== 1) continue;
       const used = ledgerMath.add(prior.stock,row.incoming,-row.stock);
@@ -1201,6 +1338,11 @@ function dairyWarning(records, date, result, unit) {
       Math.abs(usage-median) >= Math.max(5,4.5*mad) &&
       Math.abs(usage+2*(stock-incoming)-median) <= Math.max(2,2*mad);
     const swapHint = "请核对进货和晚盘是否填反。";
+    const ref = learned?.fit, expected = ref?.estimate ?? median;
+    const dailyHigh = ready && usage >= (ref?.threshold ?? Infinity);
+    const isolated = learned && ready && learned.steady.length && !learned.rising.length &&
+      usage >= 1.65*expected && usage-expected >= Math.max(4,3*mad);
+    const extreme = lostZero || swapped || stock===0 || (ready && usage >= 3*median && usage-median >= 10);
     if (usage < 0) {
       // 跨日也复核极端多零。除以十后还需落在常见区间，差额至少达到通常整份结存。
       if ((gap === 1 && usage < -1) ||
@@ -1208,10 +1350,16 @@ function dairyWarning(records, date, result, unit) {
       tips.push("晚盘比上次结存加已登记进货多 " + (-usage) + unit + "。" +
         (extraZero ? "请核对是否多写了一个 0，再查进货单。" : swapped ? swapHint :
           gap === 1 ? "请核对进货、调拨和晚盘。" : "中间有日期未盘，请核对期间进货和调拨。"));
-    } else if (gap === 1 && high(usage)) {
-      level = 2;
-      tips.push("当天推算用量 " + usage + unit + "，近期单日中位数 " + median + unit + "。" +
+    } else if (gap === 1 && (high(usage) || dailyHigh || isolated)) {
+      statistical = true;
+      const broadRise = learned?.rising.length >= 2 && usage <= expected*2.25;
+      // 仅由预测模型新增的异常先提示。若同类更正确实反复发生，可在限幅内收紧。
+      const corroborated = high(usage) || (ref?.offset < 0 && !isolated);
+      level = !learned || (high(usage) && extreme) || (dailyHigh && corroborated && !broadRise) ? 2 : 1;
+      tips.push("当天推算用量 " + usage + unit + "，参考用量 " + dairyRound(expected) + unit + "。" +
         (swapped ? swapHint : lostZero ? "请核对晚盘是否少写了一个 0。" : "请核对单位、进货和晚盘。活动日可按实保留。"));
+      if (isolated) tips.push("经常一起变化的 " + learned.steady.slice(0,2).join("、") + " 今天用量平稳。");
+      if (broadRise) tips.push(learned.rising.slice(0,2).join("、") + " 今天用量也偏高。");
     } else if (swapped) {
       tips.push("推算用量 " + usage + unit + "，近期单日中位数 " + median + unit + "。" + swapHint);
     } else if (gap > 1 && gap <= 3 && high(usage/gap)) {
@@ -1227,15 +1375,153 @@ function dairyWarning(records, date, result, unit) {
     if (next) tips.push(next.date.slice(5) + " 已登记的晚盘比这次结存加期间进货多 " +
       (-result.next.usage) + unit + "。请一起核对。");
   }
-  return tips.length ? { level, text: tips.join(" ") } : null;
+  return tips.length ? { level, statistical, text: tips.join(" ") } : null;
 }
 // END dairyReview
 
-function dairyNotice(item, records, date, result) {
+// 只缓存当次快照的计算结果。保存、重载、切换日期或分类后重新从流水学习。
+let dairyCache = null;
+const dairyPriorFlags = new Map();
+const dairyLabels = {
+  verified:"已核实，属于正常波动", corrected:"之前填错了，已更正",
+  checked:"已核实，按实盘保留", recount:"之前填错了，已更正",
+  busy:"客流比平时高", promo:"促销或活动", adjust:"报损或调拨"
+};
+const dairyMethod = ["近期中位数","同星期几加权","近七次趋势"];
+function refreshDairyLearning() {
+  const box=byId("dairyLearning"), select=byId("dairyProduct");
+  box.hidden=!dairyEnabled() || !items.length;
+  if (box.hidden) return;
+  const old=select.value;
+  select.replaceChildren(...items.map(it=>new Option(it.name,String(it.id))));
+  if (items.some(it=>sameId(it.id,old))) select.value=old;
+  renderDairyEvidence();
+}
+function renderDairyEvidence() {
+  const date=todayStr(), key=byId("dairyProduct").value;
+  const item=items.find(it=>sameId(it.id,key));
+  if (!item || !dairyEnabled()) return;
+  const m=dairySnapshot(date).models.get(key), box=byId("dairyEvidence");
+  const unit=item.unit||"件", day="周"+"日一二三四五六"[dairyWeekday(date)];
+  const line=(text,tag="p")=>{
+    const p=document.createElement(tag);p.textContent=text;box.append(p);
+  };
+  box.replaceChildren();
+  if (m.threshold==null) {
+    line("正在积累样本 · "+m.daily.length+" / 14","b");
+    line("有效单日记录满 14 次后启用用量判断。库存差额仍会提醒。");
+  } else {
+    line(day+"参考用量 "+dairyRound(m.estimate)+unit+" · "+dairyMethod[m.method],"b");
+    line("近期 "+m.daily.length+" 个有效单日的中位数为 "+m.base+unit+"。近 12 周有 "+m.count+" 个可比的"+day+"。");
+    if (m.method) line("最近 "+m.score.n+" 次可比预测中，平均绝对误差从 "+
+      (m.score.baseline/m.score.n).toFixed(2)+" 降至 "+(m.score.error/m.score.n).toFixed(2)+unit+"。");
+    line("单日高耗核对参考线约 "+dairyRound(m.threshold)+unit+"。异常差额、疑似多写或少写 0 另行核对。");
+  }
+  line(m.links.length ? "用量经常一起变化的商品有 "+m.links.map(l=>
+    items.find(it=>sameId(it.id,l.id)).name+"（"+l.n+" 个共同盘点日）").join("、")+"。" :
+    "尚未发现稳定的关联商品，暂不交叉提醒。");
+  line("高耗反馈中，正常波动 "+m.verified+" 次，已更正 "+m.corrected+" 次。特殊情况 "+m.special+
+    " 次已排除。"+(m.offset ? "高耗判断的容差已"+(m.offset>0?"放宽":"收紧")+"约 "+Math.round(Math.abs(m.offset)*100)+"%。" : "高耗容差保持默认。"));
+  line("仅使用今天以前的记录。更正、补录或撤销标注后自动重算。");
+}
+byId("dairyProduct").addEventListener("change",renderDairyEvidence);
+byId("dairyLearning").addEventListener("toggle",()=>{
+  if (byId("dairyLearning").open && categoryReady) renderDairyEvidence();
+});
+function dairySignature(values) {
+  return JSON.stringify([ledgerMath.number(values?.[incomingFieldId]),ledgerMath.number(values?.[stockFieldId])]);
+}
+// 只把员工主动选择的原因随本条记录提交。勾选核对和取消保存都不算学习反馈。
+function renderDairyReasons(id,date,entries,notices) {
+  const host=byId(id);
+  host.replaceChildren();
+  if (!dairyEnabled()) return;
+  const details=document.createElement("details"), summary=document.createElement("summary");
+  details.className="dairy-learn";
+  summary.textContent="标注本次情况（可选）";
+  details.append(summary);
+  const editing=id==="dairyEditReasons";
+  for (const e of entries) {
+    const key=String(e.itemId);
+    const old=historyRowsByDate[date]?.find(r=>sameId(r.itemId,key));
+    const values=ledgerMath.merge(old?.values,e.values);
+    if (ledgerMath.number(values[stockFieldId])==null) continue;
+    const signature=dairySignature(values), changed=!!old && dairySignature(old.values)!==signature;
+    const existing=!changed && old?.values[DAIRY_REVIEW];
+    const flag=notices.find(n=>sameId(n.itemId,key));
+    const flagKey=JSON.stringify([editing,date,key]);
+    if (flag && !dairyPriorFlags.has(flagKey)) dairyPriorFlags.set(flagKey,{signature,high:flag.statistical});
+    const prior=dairyPriorFlags.get(flagKey);
+    const corrected=prior && prior.signature!==signature;
+    // 盘增、交接或补录等问题可以留反馈，但不拿它们调高耗阈值。
+    const checkedCode=flag?.statistical ? "verified" : "checked";
+    const fixedCode=corrected && prior.high ? "corrected" : "recount";
+    const label=document.createElement("label"), select=document.createElement("select");
+    select.dataset.itemId=key;
+    select.add(new Option(existing?"取消原标注":"未标注",""));
+    if (existing) select.dataset.saved="yes";
+    for (const [v,name] of Object.entries(dairyLabels)) {
+      if ((v==="verified" || v==="checked") && existing!==v && (!flag || v!==checkedCode)) continue;
+      if ((v==="corrected" || v==="recount") && existing!==v && ((!corrected && !changed) || v!==fixedCode)) continue;
+      select.add(new Option(name,v));
+    }
+    select.value=existing||"";
+    label.append(document.createTextNode(e.itemName||old?.itemName||"商品"),select);
+    details.append(label);
+    if (flag || existing || corrected) details.open=true;
+  }
+  if (!details.querySelector("select"))return;
+  const help=document.createElement("p");
+  help.textContent="保存后才会学习。客流高峰、活动和报损调拨不计入平日用量。确认保存不会自动标为正常。";
+  details.append(help);host.append(details);
+}
+function withDairyReasons(id,entries) {
+  if(!dairyEnabled())return entries;
+  const inputs=[...byId(id).querySelectorAll("select[data-item-id]")];
+  return entries.map(e=>{
+    const select=inputs.find(s=>sameId(s.dataset.itemId,e.itemId));
+    if(!select || (!select.value && !select.dataset.saved))return e;
+    return {...e,values:{...e.values,[DAIRY_REVIEW]:select.value||"clear"}};
+  });
+}
+function dairySnapshot(date) {
+  if (dairyCache?.log === historyRowsByDate && dairyCache.date === date) return dairyCache;
+  const groups = new Map(items.map(it=>[String(it.id),[]]));
+  for (const rows of Object.values(historyRowsByDate)) {
+    for (const r of rows) if (r.date < date) groups.get(String(r.itemId))?.push(r);
+  }
+  const timelines = new Map();
+  for (const [id,rows] of groups) {
+    try { timelines.set(id,ledgerMath.timeline(rows,stockFieldId,incomingFieldId)); }
+    catch { timelines.set(id,[]); } // 异常历史不参与跨商品建模，原有账务校验仍在。
+  }
+  dairyCache={log:historyRowsByDate,date,timelines,models:dairyTrain(timelines,date)};
+  return dairyCache;
+}
+function dairyContext(date,entries) {
+  const {timelines,models}=dairySnapshot(date);
+  const usage=new Map(), names=new Map(items.map(it=>[String(it.id),it.name]));
+  const today=new Map((historyRowsByDate[date]||[]).map(r=>[String(r.itemId),r.values]));
+  for (const entry of entries) {
+    const key=String(entry.itemId);
+    today.set(key,ledgerMath.merge(today.get(key),entry.values));
+  }
+  for (const [key,v] of today) {
+    const previous=timelines.get(key)?.at(-1);
+    if (previous?.stock==null || dairyDays(date,previous.date)!==1 || DAIRY_SPECIAL.has(v[DAIRY_REVIEW])) continue;
+    try {
+      const stock=ledgerMath.number(v[stockFieldId]), incoming=ledgerMath.number(v[incomingFieldId]);
+      if (stock!=null && stock>=0 && !(incoming<0)) usage.set(key,ledgerMath.add(previous.stock,incoming,-stock));
+    } catch { /* 未完成输入不作旁证 */ }
+  }
+  return dairySignals(models,usage,names);
+}
+
+function dairyNotice(item, records, date, result, context) {
   const old = records.find(r => r.date === date);
   if (old && old.stock === result.stock && old.incoming === result.incoming) return null;
-  const tip = dairyWarning(records, date, result, item.unit || "件");
-  return tip && { ...tip, name: item.name };
+  const tip = dairyWarning(records, date, result, item.unit || "件", context.get(String(item.id)));
+  return tip && { ...tip, name: item.name, itemId:String(item.id) };
 }
 function checkDairyEntry(entry, date) {
   const item = items.find(it => sameId(it.id,entry.itemId));
@@ -1245,7 +1531,7 @@ function checkDairyEntry(entry, date) {
   const result = ledgerMath.calculate(records, date, entry.values, stockFieldId, incomingFieldId, item.totalStock, item.price);
   const old = records.find(r => r.date === date);
   return {
-    notice: dairyNotice(item, records, date, result),
+    notice: dairyNotice(item, records, date, result, dairyContext(date,[entry])),
     preview: [{ itemId: item.id, usage: result.usage, cost: result.cost }],
     expectedConflicts: old ? [{ itemId: item.id, editedAt: old.editedAt || null }] : []
   };
@@ -1976,6 +2262,7 @@ async function refreshCategory() {
   applySettlementCurrency(data.currency || "CNY");
   applyLog(data.log);
   categoryReady = true;
+  refreshDairyLearning();
   byId("view-detail").inert = false;
   if (needRates) refreshExchangeRates();
   return true;
@@ -2433,6 +2720,7 @@ function computeToday() {
   }
   const notices = [];
   const lines = [], entries = draftEntries(), date = todayStr();
+  const context = dairyEnabled() ? dairyContext(date,entries) : null;
   let totalConverted = 0, count = 0, incomplete = false;
   const groups = new Map();
   for (const rows of Object.values(historyRowsByDate)) {
@@ -2448,7 +2736,7 @@ function computeToday() {
       const records = ledgerMath.timeline(groups.get(String(it.id)) || [], stockFieldId, incomingFieldId);
       const r = ledgerMath.calculate(records, date, entry.values, stockFieldId, incomingFieldId, it.totalStock, it.price);
       if (dairyEnabled()) {
-        const n = dairyNotice(it,records,date,r);
+        const n = dairyNotice(it,records,date,r,context);
         if (n) notices.push(n);
       }
       if (r.usage != null) {
@@ -2468,6 +2756,7 @@ function computeToday() {
   }
   lastComputed = { date, entries, lines };
   showDairyReview("dairyToday",notices);
+  renderDairyReasons("dairyReasons",date,entries,notices);
   byId("saveStatus").className = "status-line";
   byId("saveStatus").textContent = "";
 
@@ -2528,7 +2817,7 @@ async function submitDraft(preview) {
     statusEl.textContent = "还没有填写任何内容";
     return;
   }
-  const payload = { categoryId: currentCategory.id, date, entries, notes };
+  const payload = { categoryId: currentCategory.id, date, entries:withDairyReasons("dairyReasons",entries), notes };
   if (preview) payload.preview = lastComputed.lines.map(l => ({
     itemId: l.id, usage: l.consumed, cost: l.cost,
   }));
@@ -2546,6 +2835,7 @@ async function submitDraft(preview) {
     if (result.status !== "ok") throw new Error("未能确认保存结果，请检查历史记录。");
     committed = true;
     todayInputs = {};
+    dairyPriorFlags.clear();
     noteDraft = {};
     invalidatePreview();
     renderItemRows();
@@ -2760,6 +3050,7 @@ function renderStockSummary() {
 // 不算消耗。跟"编辑历史记录"(openEditEntry)共用同一个保存按钮,靠
 // editingIsQuickStockOverride 这个标记区分两条不同的保存路径。
 function editStockFor(item) {
+  byId("dairyEditReasons").replaceChildren();
   byId("dairyEdit").replaceChildren();
   document.getElementById("editEntryHint").textContent = "直接修改总库存(不会生成消耗记录)";
   const container = document.getElementById("editEntryFields");
@@ -3450,6 +3741,8 @@ function openDayDetail(date, dayRows) {
 
 // ---------- 编辑一条历史记录:复用同一个 upsert,传一个过去的日期就是"编辑" ----------
 function openEditEntry(entry) {
+  byId("dairyEditReasons").replaceChildren();
+  dairyPriorFlags.delete(JSON.stringify([true,entry.date,String(entry.itemId)]));
   byId("dairyEdit").replaceChildren();
   document.getElementById("editEntryHint").textContent = entry.date;
   const container = document.getElementById("editEntryFields");
@@ -3476,6 +3769,7 @@ function openEditEntry(entry) {
   editingIsNoteEntry = false;
   document.getElementById("editStatus").className = "status-line";
   document.getElementById("editStatus").textContent = "";
+  showEditCheck();
   document.getElementById("editEntryCard").style.display = "block";
   document.getElementById("editEntryCard").scrollIntoView({ behavior: "smooth", block: "start" });
   resetHistoryPanel();
@@ -3485,6 +3779,7 @@ function openEditEntry(entry) {
 // 走 saveNoteEntries,不产生 usage/cost,也没有"历史版本"面板(那个是给物品
 // 记录用的,自定义条目暂时不需要那么复杂)。----------
 function openEditNoteEntry(date, noteField, currentValue) {
+  byId("dairyEditReasons").replaceChildren();
   byId("dairyEdit").replaceChildren();
   document.getElementById("editEntryHint").textContent = date;
   const container = document.getElementById("editEntryFields");
@@ -3574,8 +3869,9 @@ function reviewDairyEdit(values) {
   const check = checkDairyEntry({itemId:editingEntry.itemId,values},editingEntry.date);
   const panel = byId("dairyEdit");
   const key = JSON.stringify([values,check]);
-  if (!panel.hasChildNodes() || panel.reviewKey !== key) {
+  if (!byId("dairyEditReasons").hasChildNodes() || panel.reviewKey !== key || (check?.notice && !panel.hasChildNodes())) {
     showDairyReview("dairyEdit",check?.notice ? [check.notice] : []);
+    renderDairyReasons("dairyEditReasons",editingEntry.date,[{...editingEntry,values}],check?.notice?[check.notice]:[]);
     panel.reviewKey = key;
   }
   return check;
@@ -3587,6 +3883,7 @@ function showEditCheck() {
 }
 byId("editEntryFields").addEventListener("input", () => {
   if (!editingEntry?.expectedConflicts) return;
+  byId("dairyEditReasons").replaceChildren();
   byId("dairyEdit").replaceChildren();
   byId("editStatus").textContent = "";
 });
@@ -3642,6 +3939,7 @@ document.getElementById("saveEditBtn").addEventListener("click", async () => {
         entries: [{ itemId: editingEntry.itemId, itemName: editingEntry.itemName, values, price: item ? item.price : 0 }]
       };
       if (check) {
+        payload.entries=withDairyReasons("dairyEditReasons",payload.entries);
         // saveDay 在网页和桌面都能传递原记录版本与预览，避免覆盖同事刚改的数量。
         const saved = await apiPost("saveDay", { ...payload, notes:{},
           expectedConflicts: active.expectedConflicts, preview: check.preview });
