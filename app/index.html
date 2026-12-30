@@ -393,7 +393,30 @@
   #countForm, #countPush { padding:14px 0; border-top:1px solid #e3dcf2; }
   #countCenter label { display:flex; align-items:center; min-height:34px; gap:9px; font-size:14px; font-weight:550; }
   #countCenter input[type=time] { min-width:0; width:100%; appearance:none; }
-  #countCenter .count-switch { min-height:52px; font-size:15px; }
+  #countRule fieldset { border:0; padding:0; min-width:0; margin:13px 0 8px; }
+  #countRule legend { font-size:14px; font-weight:550; padding:0; margin-bottom:8px; }
+  .frequency-choices, #countWeekdays { display:grid; gap:4px; grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .frequency-choices { border-radius:12px; padding:4px; background:#eae3f6; }
+  #countWeekdays { grid-template-columns:repeat(7,minmax(0,1fr)); }
+  #countRule fieldset label { position:relative; cursor:pointer; }
+  #countRule fieldset input { position:absolute; inset:0; width:100%; height:100%; cursor:pointer; margin:0; opacity:0; }
+  #countRule fieldset span { display:grid; place-items:center; width:100%; min-height:42px; color:var(--ink-dim); border-radius:9px; text-align:center; font-size:14px; font-weight:550; }
+  #countWeekdays span { background:white; border:1px solid var(--line); }
+  #countRule fieldset input:checked+span { background:var(--purple); color:white; }
+  #countRule fieldset input[value="off"]:checked+span { color:var(--ink); background:white; box-shadow:0 1px 3px #2412381f; }
+  #countRule fieldset input:focus-visible+span { outline:2px solid var(--purple); outline-offset:2px; }
+  #countRule fieldset input:disabled+span { opacity:.45; }
+  #everyDays { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:10px; margin-bottom:6px; }
+  #everyDays input { appearance:none; min-width:0; width:100%; padding-inline:9px; }
+  #everyDays input::-webkit-date-and-time-value { text-align:left; }
+  #countNext { color:#51317e; font-size:14px; font-weight:600; margin-top:10px; line-height:1.55; overflow-wrap:anywhere; }
+  #countNext[data-error] { color:var(--danger); }
+  #countRule:lang(en) fieldset span { font-size:13px; line-height:1.25; }
+  @media(max-width:359px) {
+    #everyDays { grid-template-columns:minmax(0,1fr); }
+    #countWeekdays { gap:2px; }
+    #countRule:lang(en) fieldset span { font-size:12px; }
+  }
   #countPeople { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr)); gap:7px; margin-top:9px; }
   #countPeople label { min-height:44px; padding:8px 10px; background:white; border-radius:9px; border:1px solid var(--line); cursor:pointer; overflow-wrap:anywhere; }
   #countPeople label:has(:checked) { border-color:#946bc5; color:#51317e; }
@@ -454,10 +477,33 @@
         <label for="countCat">选择分类</label>
         <select id="countCat"></select>
         <div id="countRule" hidden>
-          <label class="count-switch"><input type="checkbox" id="countEnabled">每天检查这个分类</label>
+          <fieldset id="frequencyModes">
+            <legend>提醒频率</legend>
+            <div class="frequency-choices">
+              <label><input type="radio" name="frequency" value="off" checked><span>关闭</span></label>
+              <label><input type="radio" name="frequency" value="daily"><span>每天</span></label>
+              <label><input type="radio" name="frequency" value="interval"><span>每 N 天</span></label>
+              <label><input type="radio" name="frequency" value="weekly"><span>每周</span></label>
+            </div>
+          </fieldset>
           <div id="countOptions" hidden>
+            <div id="everyDays" hidden>
+              <div>
+                <label for="countEvery">间隔天数</label>
+                <input type="number" min="2" max="365" id="countEvery" inputmode="numeric" step="1" required>
+              </div>
+              <div>
+                <label for="countStart">开始日期</label>
+                <input type="date" id="countStart" required>
+              </div>
+            </div>
+            <fieldset id="everyWeek" hidden>
+              <legend>选择星期几（可多选）</legend>
+              <div id="countWeekdays"></div>
+            </fieldset>
             <label for="countAt">提醒时间（美国太平洋时间）</label>
             <input id="countAt" type="time" required>
+            <div id="countNext" role="status" data-lang="preview"></div>
             <p class="hint">当天有一条库存盘点就不提醒。盘点为零也算，只进货不算。</p>
             <strong>通知谁</strong>
             <div id="countPeople"></div>
@@ -5096,7 +5142,20 @@ const EN = `
 预计可维持{}|Estimated {} left
 盘点提醒|Count reminders
 设置|Settings
-每天检查这个分类|Check this category daily
+提醒频率|Frequency
+关闭|Off
+每天|Daily
+每 N 天|Every N days
+每周|Weekly
+间隔天数|Every (days)
+开始日期|Start date
+选择星期几（可多选）|Select one or more days
+下次检查|Next check
+今天已到检查时间，保存后会核对今天的盘点|The check time has passed. Saving will check today's count.
+间隔请填 2 到 365 之间的整数|Enter a whole number from 2 to 365
+请选择有效的开始日期|Choose a valid start date
+请至少选择一个星期几|Choose at least one day of the week
+请选择提醒频率|Choose a frequency
 提醒时间（美国太平洋时间）|Reminder time (US Pacific)
 当天有一条库存盘点就不提醒。盘点为零也算，只进货不算|One stock count today stops the reminder. Zero counts. Deliveries alone do not.
 通知谁|Recipients
@@ -5752,6 +5811,8 @@ const i18n = (() => {
     document.documentElement.lang = lang === "en" ? "en" : "zh-CN";
     document.title = lang === "en" ? "SHED" : "SHED 库存管家";
     visit(document.body);
+    updateWeekdays();
+    if(!byId("countRule").hidden)updateFrequency();
     document.querySelectorAll("button[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
     if (lang === "en") watch.observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: attrs });
   }
@@ -5833,8 +5894,8 @@ async function loadRule(){
   try{
     const data=await apiPost("countSettings",{categoryId,storeId:currentStore.id});
     if(seq!==ruleSeq)return;
-    byId("countEnabled").checked=data.enabled;
     byId("countAt").value=data.time;
+    showFrequency(data);
     byId("countPeople").replaceChildren(...data.people.map(u=>{
       const label=document.createElement("label"),input=document.createElement("input");
       input.type="checkbox";input.value=u.id;input.checked=data.recipients.includes(u.id);
@@ -5843,27 +5904,144 @@ async function loadRule(){
       if(!sameId(u.id,currentUser.id))span.className="entry-item-name";
       label.append(input,span);return label;
     }));
-    byId("countOptions").hidden=!data.enabled;
     byId("countRule").hidden=false;
     msg.textContent="";
   }catch(err){if(seq===ruleSeq)msg.textContent=err.message;}
 }
 byId("countCat").onchange=loadRule;
-byId("countRule").addEventListener("input",()=>byId("countStatus").textContent="");
-byId("countEnabled").onchange=e=>{byId("countOptions").hidden=!e.target.checked;byId("countStatus").textContent="";};
+// BEGIN countFrequency
+"use strict";
+// 与两端共用同一份日历算法。先取太平洋当地日期，再按日历天数计算，不用相隔毫秒数判断夏令时。
+function countFrequency() {
+  const clock = new Intl.DateTimeFormat("en-US", {
+    timeZone:"America/Los_Angeles", year:"numeric", month:"2-digit", day:"2-digit",
+    hourCycle:"h23", hour:"2-digit", minute:"2-digit"
+  });
+  function pacific(date) {
+    const t=Object.fromEntries(clock.formatToParts(date).map(p=>[p.type,p.value]));
+    return {day:t.year+"-"+t.month+"-"+t.day,time:t.hour+":"+t.minute};
+  }
+  const dateNumber=day=>Date.parse(day+"T00:00:00Z")/86400000;
+  const isoDay=n=>new Date(n*86400000).toISOString().slice(0,10);
+  function normalize(value) {
+    if(value?.mode==="daily")return {mode:"daily"};
+    if(value?.mode==="interval"){
+      const {every,start}=value;
+      if(!Number.isInteger(every)||every<2||every>365)throw Error("间隔请填 2 到 365 之间的整数");
+      if(typeof start!=="string"||!/^[1-9]\d{3}-\d\d-\d\d$/.test(start)||
+         !Number.isInteger(dateNumber(start))||isoDay(dateNumber(start))!==start)throw Error("请选择有效的开始日期");
+      return {mode:"interval",every,start};
+    }
+    if(value?.mode==="weekly"){
+      const {days}=value;
+      if(!Array.isArray(days)||!days.length||days.some(d=>!Number.isInteger(d)||d<1||d>7))
+        throw Error("请至少选择一个星期几");
+      return {mode:"weekly",days:[...new Set(days)].sort((a,b)=>a-b)};
+    }
+    throw Error("请选择提醒频率");
+  }
+  // 从给定日期起（含当天），找到下一个符合频率的当地日期。
+  function onOrAfter(rule,day) {
+    if(rule.mode==="daily")return day;
+    const n=dateNumber(day);
+    if(rule.mode==="interval"){
+      const first=dateNumber(rule.start);
+      return n<=first ? rule.start : isoDay(first+Math.ceil((n-first)/rule.every)*rule.every);
+    }
+    const weekday=new Date(n*86400000).getUTCDay()||7;
+    return isoDay(n+Math.min(...rule.days.map(d=>(d-weekday+7)%7)));
+  }
+  return {normalize,pacific,onOrAfter};
+}
+// END countFrequency
+const countCalendar=countFrequency();
+const frequencies=byId("frequencyModes"), daysOfWeek=byId("countWeekdays");
+for(const [index,name] of ["周一","周二","周三","周四","周五","周六","周日"].entries()){
+  const label=document.createElement("label");
+  label.innerHTML=`<input type="checkbox" value="${index+1}"><span data-lang="weekday">${name}</span>`;
+  daysOfWeek.append(label);
+}
+function updateWeekdays(){
+  const english=document.documentElement.lang==="en";
+  const names=english?["Mon","Tue","Wed","Thu","Fri","Sat","Sun"]:["周一","周二","周三","周四","周五","周六","周日"];
+  daysOfWeek.querySelectorAll("span").forEach((span,index)=>span.textContent=names[index]);
+}
+function frequencyMode(){
+  return frequencies.querySelector(":checked").value;
+}
+function readFrequency(){
+  const mode=frequencyMode();
+  return countCalendar.normalize({mode,every:byId("countEvery").valueAsNumber,start:byId("countStart").value,
+    days:Array.from(daysOfWeek.querySelectorAll(":checked"),el=>Number(el.value))});
+}
+function showFrequency(data){
+  const frequency=data.frequency || {mode:"daily"};
+  const mode=data.enabled ? frequency.mode : "off";
+  const {day}=countCalendar.pacific(new Date());
+  for(const choice of frequencies.querySelectorAll("input")){
+    choice.checked=choice.value===mode;
+    // 服务器尚未支持频率时，避免把间隔规则误存为每日。
+    choice.disabled=!data.frequency&&["interval","weekly"].includes(choice.value);
+  }
+  byId("countStart").value=frequency.start || day;
+  byId("countEvery").value=frequency.every || 3;
+  const selected=frequency.days || [new Date(day+"T00:00:00Z").getUTCDay()||7];
+  for(const input of daysOfWeek.querySelectorAll("input"))input.checked=selected.includes(Number(input.value));
+  updateFrequency();
+}
+function updateFrequency(){
+  const mode=frequencyMode(),next=byId("countNext");
+  byId("countOptions").hidden=mode==="off";
+  byId("everyDays").hidden=mode!=="interval";
+  byId("everyWeek").hidden=mode!=="weekly";
+  next.removeAttribute("data-error");
+  next.textContent="";
+  if(mode==="off")return;
+  const time=byId("countAt").value;
+  try{
+    const frequency=readFrequency();
+    if(!time)return;
+    const now=countCalendar.pacific(new Date());
+    let date=countCalendar.onOrAfter(frequency,now.day);
+    const dueToday=date===now.day && time<=now.time;
+    if(dueToday){
+      const tomorrow=new Date(Date.parse(now.day+"T00:00:00Z")+86400000).toISOString().slice(0,10);
+      date=countCalendar.onOrAfter(frequency,tomorrow);
+    }
+    const pretty=new Intl.DateTimeFormat(i18n.lang==="en"?"en-US":"zh-CN",{
+      timeZone:"UTC",year:"numeric",month:"short",day:"numeric",weekday:"short"
+    }).format(new Date(date+"T00:00:00Z"));
+    if(dueToday)next.append(i18n.tr("今天已到检查时间，保存后会核对今天的盘点"),document.createElement("br"));
+    next.append(i18n.tr("下次检查")+"　"+pretty+" "+time);
+  }catch(err){
+    next.dataset.error="";
+    next.textContent=i18n.tr(err.message);
+  }
+}
+byId("countRule").addEventListener("input",()=>{
+  byId("countStatus").textContent="";
+  updateFrequency();
+});
 byId("countSave").onclick=async()=>{
   const msg=byId("countStatus"),btn=byId("countSave"),seq=ruleSeq;
-  const enabled=byId("countEnabled").checked,time=byId("countAt").value;
+  const enabled=frequencyMode()!=="off",time=byId("countAt").value;
+  let frequency;
+  if(enabled){
+    try { frequency=readFrequency(); }
+    catch(err){msg.textContent=err.message;return;}
+  }
   const recipients=Array.from(byId("countPeople").querySelectorAll(":checked"),x=>x.value);
   if(enabled&&(!time||!recipients.length)){msg.textContent="请选择时间和至少一位接收人";return;}
+  byId("countRule").inert=true;
+  byId("countCat").disabled=true;
   btn.disabled=true;btn.textContent="保存中…";msg.textContent="";
   try{
-    await apiPost("saveCountSettings",{storeId:currentStore.id,categoryId:byId("countCat").value,enabled,time,recipients});
+    await apiPost("saveCountSettings",{storeId:currentStore.id,categoryId:byId("countCat").value,enabled,time,recipients,frequency});
     if(seq!==ruleSeq)return;
     msg.textContent=enabled?"提醒已保存":"提醒已关闭";
     checkInbox();
   }catch(err){if(seq===ruleSeq)msg.textContent=err.message;}
-  finally{btn.disabled=false;btn.textContent="保存提醒";}
+  finally{byId("countRule").inert=false;byId("countCat").disabled=false;btn.disabled=false;btn.textContent="保存提醒";}
 };
 byId("reminderSettings").ontoggle=()=>{
   if(!byId("reminderSettings").open)return;
