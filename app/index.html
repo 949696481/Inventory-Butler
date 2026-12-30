@@ -373,6 +373,41 @@
     .stock-filters button { flex:1 0 auto; min-height:42px; justify-content:center; }
     .entry-table input:not([type=checkbox]):not([type=file]) { min-width:72px; padding:0 6px; }
   }
+  #countCenter { max-width:640px; margin:18px auto 0; }
+  #countCenter:has(#reminderSettings[hidden]):has(#countPending:empty) { display:none; }
+  #countCenter [hidden] { display:none; }
+  #reminderSettings { border-radius:14px; background:#f6f3fc; padding:0 16px; }
+  #reminderSettings summary { display:flex; align-items:center; gap:10px; min-height:52px; cursor:pointer; color:#51317e; list-style:none; }
+  #reminderSettings summary::-webkit-details-marker { display:none; }
+  #countBrief { margin-left:auto; }
+  #reminderSettings summary::after { content:""; width:7px; height:7px; border-bottom:2px solid; border-right:2px solid; transform:rotate(45deg); }
+  #reminderSettings[open] summary::after { transform:rotate(225deg); }
+  #countForm, #countPush { padding:14px 0; border-top:1px solid #e3dcf2; }
+  #countCenter label { display:flex; align-items:center; min-height:34px; gap:9px; font-size:14px; font-weight:550; }
+  #countCenter input[type=time] { min-width:0; width:100%; appearance:none; }
+  #countCenter .count-switch { min-height:52px; font-size:15px; }
+  #countPeople { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr)); gap:7px; margin-top:9px; }
+  #countPeople label { min-height:44px; padding:8px 10px; background:white; border-radius:9px; border:1px solid var(--line); cursor:pointer; overflow-wrap:anywhere; }
+  #countPeople label:has(:checked) { border-color:#946bc5; color:#51317e; }
+  #countCenter .hint { margin-block:8px; line-height:1.55; }
+  #countSave { margin-top:12px; }
+  #countStatus:not(:empty) { padding-top:10px; font-size:14px; }
+  #countPending button { display:flex; width:100%; align-items:center; justify-content:space-between; gap:10px; text-align:left; background:#fff5de; color:#744600; border-radius:12px; padding:13px 16px; margin:0 0 10px; overflow-wrap:anywhere; }
+  #countPending b { flex:none; }
+  #categoryTiles .tile, #storeTiles .tile { width:100%; text-align:left; padding:14px 4px; gap:12px; }
+  .shelf-caption { display:block; font-weight:400; font-size:13px; color:var(--ink-dim); margin-top:3px; }
+  #categoryTiles .tile-note { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:5px; max-width:42%; }
+  #categoryTiles .tile:has(.out) .tile-avatar { background:#ffebe9; color:var(--danger); }
+  #categoryTiles .tile:has(.low):not(:has(.out)) .tile-avatar { background:#fff2cf; color:var(--warn); }
+  #categoryTiles .tile-avatar { border-radius:10px; }
+  #categoryTiles .tile-note b { font-size:13px; }
+  #categoryTiles .tile:focus-visible, #storeTiles .tile:focus-visible { border-radius:8px; }
+  #readState { color:var(--ok); font-size:12px; font-weight:500; margin-left:auto; }
+  #stockSummaryCard h2 .card-toggle-chevron { margin-left:0; }
+  #readState[data-busy] { color:var(--ink-dim); }
+  #countStoreHint { padding-bottom:12px; }
+  #pushButton { min-height:44px; }
+  @media(max-width:400px){#categoryTiles .tile{gap:8px} #countCenter label {font-size:14px} #countPeople {grid-template-columns:1fr 1fr} }
 </style>
 </head>
 <body>
@@ -402,6 +437,37 @@
 </header>
 
 <main>
+  <section id="countCenter" hidden>
+    <div id="countPending" role="status"></div>
+    <details id="reminderSettings">
+      <summary><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 20q2 3 4 0M12 2v1"/></svg><strong>盘点提醒</strong><span class="hint" id="countBrief">设置</span></summary>
+      <div id="countForm" hidden>
+        <p class="hint">只管理自己创建的提醒，同事的设置互不影响。</p>
+        <label for="countCat">选择分类</label>
+        <select id="countCat"></select>
+        <div id="countRule" hidden>
+          <label class="count-switch"><input type="checkbox" id="countEnabled">每天检查这个分类</label>
+          <div id="countOptions" hidden>
+            <label for="countAt">提醒时间（美国太平洋时间）</label>
+            <input id="countAt" type="time" required>
+            <p class="hint">当天有一条库存盘点就不提醒。盘点为零也算，只进货不算。</p>
+            <strong>通知谁</strong>
+            <div id="countPeople"></div>
+          </div>
+          <button class="btn-primary" id="countSave">保存提醒</button>
+        </div>
+        <div id="countStatus" role="status"></div>
+      </div>
+      <p id="countStoreHint" class="hint" hidden>进入门店后可按分类设置提醒。</p>
+      <div id="countPush">
+        <strong>这台设备</strong>
+        <p class="hint">站内提醒自动显示。需要关掉页面也能收到时，请在每台设备上单独开启系统推送。</p>
+        <button class="btn-secondary" id="pushButton" hidden>开启系统推送</button>
+        <p class="hint" id="pushHint" role="status"></p>
+      </div>
+    </details>
+  </section>
+
 
   <!-- 登录 / 首次设置管理员账号 -->
   <div class="view" id="view-login">
@@ -556,7 +622,7 @@
 
     <div class="detail-col">
     <div class="card" id="stockSummaryCard" style="display:none;">
-      <h2>目前总库存</h2>
+      <h2>目前总库存<span id="readState"></span></h2>
       <div id="stockFilters" class="stock-filters" role="group" aria-label="库存状态"></div>
       <div id="lowStockDigest" style="display:none;"></div>
       <div class="item-search" id="stockSummarySearch" style="display:none;">
@@ -1810,6 +1876,7 @@ function showView(name) {
   document.getElementById("editEntryCard").style.display = "none";
   editingEntry = null;
   currentViewName = name;
+  countView(name);
   document.querySelector("meta[name=theme-color]").content = name === "login" ? "#f0e9fa" : "#ffffff";
   restoreScrollFor(name);
   const backBtn = document.getElementById("backBtn");
@@ -1931,7 +1998,9 @@ document.getElementById("logoutBtn").addEventListener("click", async () => {
 async function loadStores() {
   const version = pageVersion, saved = local.get("stores");
   if (saved) { stores = saved; renderStoreTiles(); }
+  const owner=local.data;
   const data = await apiGet("listStores", {});
+  if(owner!==local.data)return;
   local.set("stores", data.stores);
   if (version !== pageVersion || sameData(stores, data.stores) && saved) return;
   stores = data.stores;
@@ -1945,7 +2014,7 @@ function renderStoreTiles() {
     el.innerHTML = `<div class="empty" style="grid-column:1/-1;">还没有门店,点右上角"管理"添加一个</div>`;
   }
   stores.forEach(s => {
-    const tile = document.createElement("div");
+    const tile = document.createElement(manageMode?"div":"button");
     tile.className = "tile";
     const initial = (String(s.name).trim().charAt(0) || "?").toUpperCase();
     tile.innerHTML = `
@@ -2005,7 +2074,9 @@ async function loadCategories() {
   if (saved) renderCategoryTiles();
   else el.textContent = "加载中…";
   try {
-    const data = await apiGet("listCategories", { storeId: currentStore.id });
+    const owner=local.data, sid=currentStore.id;
+    const data = await apiGet("listCategories", { storeId: sid });
+    if(owner!==local.data||!sameId(sid,currentStore?.id))return;
     for (const c of saved || []) if (!data.categories.some(n => sameId(n.id, c.id))) local.drop("snap:" + c.id);
     local.set(key, data.categories);
     if (version === pageVersion && request === requestVersion && !(saved && sameData(saved, data.categories))) {
@@ -2019,9 +2090,11 @@ async function loadCategories() {
 }
 // 第一次用这台设备：在后台把还没有的分类逐个取回来，之后点哪个都不用等。
 // 一次一个，隔开时间，不占满 Google 表格每分钟的读取次数。
+let backgroundRead = null;
 let filling = null; // 正在为哪个账号、哪家店取。换人或换店后，旧的自己停下
 async function fillMissing(list) {
-  const key = local.owner + ":" + currentStore?.id, active = () => filling === key && local.owner && key.startsWith(local.owner + ":");
+  const key = local.owner + ":" + currentStore?.id, owner=local.data;
+  const active = () => filling === key && owner===local.data && key===local.owner+":"+currentStore?.id && currentViewName==="categories";
   if (filling === key || !local.owner) return;
   filling = key;
   try {
@@ -2030,36 +2103,49 @@ async function fillMissing(list) {
       await new Promise(done => setTimeout(done, 1200));
       if (!active()) return;
       if (document.hidden || local.get("snap:" + c.id)) continue;
-      const snap = await apiGet("categorySnapshot", { categoryId: c.id });
+      const task={owner,id:c.id,job:apiGet("categorySnapshot", { categoryId: c.id })};
+      backgroundRead=task;
+      let snap;
+      try { snap=await task.job; }
+      finally { if(backgroundRead===task)backgroundRead=null; }
       if (!active()) return;
+      local.set("checked:"+c.id,Date.now());
       local.set("snap:" + c.id, withoutFeedback(snap));
       if (currentViewName === "categories" && !manageMode) renderCategoryTiles();
     }
   } catch { /* 取不到就等点开时再取 */ } finally { if (filling === key) filling = null; }
 }
 // 用本机已有的数据数一下缺货和偏低，不额外请求。
+function categoryCaption(id) {
+  const snap=local.get("snap:"+id),at=local.get("checked:"+id);
+  if(!snap)return "";
+  const when=at?new Date(at).toLocaleString("en-US",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}):"";
+  return `<small class="shelf-caption"><span>${snap.items.length} 种物品</span> · <span>${when?"上次读取 "+when:"上次数据"}</span></small>`;
+}
 function stockNote(id) {
   let out = 0, few = 0;
   for (const it of local.get("snap:" + id)?.items || []) {
     if (it.lowStock?.status === "out") out++;
     else if (it.lowStock?.status === "low") few++;
   }
-  return out || few ? `<div class="tile-note">${[out && `<b class="out">缺货 ${out}</b>`, few && `<b class="low">偏低 ${few}</b>`].filter(Boolean).join("　")}</div>` : "";
+  return out || few ? `<div class="tile-note">${[out && `<b class="out">缺货 ${out}</b>`, few && `<b class="low">偏低 ${few}</b>`].filter(Boolean).join("")}</div>` : "";
 }
 function renderCategoryTiles() {
+  countCategories();
   const el = document.getElementById("categoryTiles");
   el.innerHTML = "";
   if (categories.length === 0) {
     el.innerHTML = `<div class="empty" style="grid-column:1/-1;">还没有分类,点右上角"管理"添加一个</div>`;
   }
   categories.forEach(c => {
-    const tile = document.createElement("div");
+    const tile = document.createElement(manageMode?"div":"button");
     tile.className = "tile";
     const initial = (String(c.name).trim().charAt(0) || "?").toUpperCase();
     tile.innerHTML = `
       ${manageMode ? '<button class="tile-del">×</button>' : ""}
       <div class="tile-avatar">${escaped(initial)}</div>
-      <div class="tile-name">${escaped(c.name)}</div>
+      <div style="flex:1;min-width:0"><span class="tile-name">${escaped(c.name)}</span>
+        ${categoryCaption(c.id)}</div>
       ${stockNote(c.id)}
     `;
     tile.addEventListener("click", () => { if (!manageMode) selectCategory(c); });
@@ -2327,6 +2413,9 @@ function onlyEntry(on) {
 function freshness(text, failed = false) {
   // 核对中的提示写在标题里，不另占一行：消失时页面不能跳，不然正要点的按钮会点空。
   byId("dateLabel").textContent = text && !failed ? text : "今天 " + todayStr();
+  const state=byId("readState");
+  state.toggleAttribute("data-busy",!!text);
+  state.textContent=failed?"上次数据":text?"核对中…":categoryReady?"已核对 "+new Date().toTimeString().slice(0,5):"";
   const el = byId("freshStatus");
   el.hidden = !failed;
   el.replaceChildren(text);
@@ -2364,22 +2453,27 @@ function whenNotTyping() {
 async function refreshCategory(quiet = false) {
   if (!currentCategory) return false;
   const version = pageVersion, request = ++requestVersion;
-  const categoryId = currentCategory.id, data = await apiGet("categorySnapshot", { categoryId: categoryId });
+  const categoryId = currentCategory.id,owner=local.data;
+  const reuse=quiet && backgroundRead?.owner===owner && sameId(backgroundRead.id,categoryId);
+  const data=await (reuse?backgroundRead.job:apiGet("categorySnapshot",{categoryId}));
+  if(owner!==local.data || version!==pageVersion || request!==requestVersion)return false;
+  local.set("checked:"+categoryId,Date.now());
   const key = "snap:" + categoryId, before = local.get(key), clean = withoutFeedback(data);
-  local.set(key, clean);
+  if(!before||!quiet||!sameData(before,clean))local.set(key,clean);
   if (version !== pageVersion || request !== requestVersion) return false;
-  if (!quiet || !before || data.canViewReview || !sameData(before, clean)) {
+  if (!quiet || !before || data.canViewReview || before!==local.get(key)) {
     if (quiet) await whenNotTyping();
     if (version !== pageVersion || request !== requestVersion) return false;
     applySnapshot(data);
   }
   categoryReady = true;
+  if(!quiet && byId("countPending").childElementCount)checkInbox();
   onlyEntry(false);
   freshness("");
   return true;
 }
 function applySnapshot(data) {
-  const needRates = !categoryReady || data.currency !== settlementCurrency || !exchangeRates;
+  const needRates = data.currency !== settlementCurrency || !exchangeRates;
   if (needRates) exchangeRates = null;
   invalidatePreview();
   applyFields(data.fields);
@@ -4990,6 +5084,51 @@ function makeCollapsible(cardEl, { defaultOpen = true } = {}) {
 // 查不到的原样显示：门店、分类、物品和单位是大家自己填的，不翻译。
 // 加新文案时，在 EN 里补一行「中文|English」，{} 是会变的部分。
 const EN = `
+盘点提醒|Count reminders
+设置|Settings
+每天检查这个分类|Check this category daily
+提醒时间（美国太平洋时间）|Reminder time (US Pacific)
+当天有一条库存盘点就不提醒。盘点为零也算，只进货不算|One stock count today stops the reminder. Zero counts. Deliveries alone do not.
+通知谁|Recipients
+保存提醒|Save reminder
+进入门店后可按分类设置提醒|Choose a store to set reminders by category.
+这台设备|This device
+站内提醒自动显示。需要关掉页面也能收到时，请在每台设备上单独开启系统推送|In-app reminders appear automatically. To receive them after closing the page, enable push on each device.
+开启系统推送|Enable push
+关闭系统推送|Disable push
+今天还没有盘点记录|No stock count yet today
+去盘点|Count now
+去录入|Enter count
+暂时无法核对|Check unavailable
+请先添加分类|Add a category first
+我自己|Me
+请选择时间和至少一位接收人|Choose a time and at least one recipient
+提醒已保存|Reminder saved
+提醒已关闭|Reminder off
+请用支持推送的浏览器。iPhone 请先添加到主屏幕，再从图标打开|Use a browser with push support. On iPhone, add SHED to the Home Screen and launch from there.
+请在手机或电脑浏览器中打开网页版并开启推送|Open the web app on your phone or computer to enable push.
+请在系统设置中允许通知|Allow notifications in system settings
+正在连接提醒服务…|Connecting…
+本机已开启，退出登录后停止推送|Enabled until you sign out or your session expires.
+登录过期后请重新开启|Enable again after your session expires.
+推送设置未完成，请检查通知权限后重试|Check notification permissions and try again.
+请先添加库存盘点字段|Add a stock count field first.
+请重新选择本店接收人|Select recipients from this store again.
+处理中…|Working…
+{} 种物品|{} items
+上次读取 {}|Last read {}
+已核对 {}|Checked {}
+上次数据|Saved data
+核对中…|Checking…
+我的规则|My rules
+只管理自己创建的提醒，同事的设置互不影响|You manage your own rules. Other managers' settings are separate.
+当天有一条库存盘点就不提醒|One stock count today stops the reminder
+盘点为零也算，只进货不算|Zero counts. Deliveries alone do not
+站内提醒自动显示|In-app reminders appear automatically
+需要关掉页面也能收到时，请在每台设备上单独开启系统推送|To receive reminders after closing the page, enable push on each device
+请用支持推送的浏览器|Use a browser with push support
+iPhone 请先添加到主屏幕，再从图标打开|On iPhone, add SHED to the Home Screen and launch from there
+
 库存状态|Stock status
 正常|In stock
 未记录|No count
@@ -5580,7 +5719,7 @@ const i18n = (() => {
     if (hasZh(zh)) { all[name] = { zh, out }; seen.set(owner, all); }
     if (out !== now) write(out);
   }
-  const names = ".tile-avatar, .tile-name, .stock-tile-name, .low-stock-digest-name, .entry-item-name"; // 大家自己起的名字
+  const names = "#countCat option, .tile-avatar, .tile-name, .stock-tile-name, .low-stock-digest-name, .entry-item-name"; // 大家自己起的名字
   function visit(node) {
     if (node.nodeType === 3 && node.parentElement?.closest(names)) return;
     if (node.nodeType === 3) return swap(node, "text", node.data, v => { node.data = v; });
@@ -5608,6 +5747,165 @@ const i18n = (() => {
   }
   return { set, tr: s => lang === "en" ? tr(s) : s, get lang() { return lang; } };
 })();
+// 规则按创建人和门店分类保存；站内待办由服务器按当前账号核对。
+let countTimer, countSeq=0, ruleSeq=0, pushKey="", pushOn=false, pushBusy=false;
+const canPush=()=> location.protocol==="https:" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+function countView(name) {
+  clearTimeout(countTimer);
+  countSeq++; ruleSeq++;
+  byId("countCenter").hidden=!currentUser||!["stores","categories","detail"].includes(name);
+  byId("countPending").replaceChildren();
+  byId("reminderSettings").open=false;
+  byId("reminderSettings").hidden=name==="detail";
+  byId("countCat").replaceChildren();
+  byId("countPeople").replaceChildren();
+  byId("countRule").hidden=true;
+  byId("countStatus").textContent="";
+  byId("countBrief").textContent="设置";
+  byId("countForm").hidden=name!=="categories"||!isManagerUp();
+  byId("countStoreHint").hidden=name!=="stores"||!(isAdmin()||currentUser?.stores?.some(s=>s.role==="manager"));
+  if(!currentUser)pushKey="";
+  if(byId("countCenter").hidden)return;
+  countTimer=setTimeout(checkInbox,400);
+}
+async function checkInbox(){
+  clearTimeout(countTimer);
+  if(!currentUser||byId("countCenter").hidden||document.hidden)return;
+  const seq=++countSeq;
+  let delay=300000;
+  try{
+    const data=await apiPost("countInbox",{});
+    if(seq!==countSeq)return;
+    pushKey=data.key;
+    byId("countBrief").textContent="设置";
+    if(data.watch)delay=60000;
+    const el=byId("countPending");
+    el.replaceChildren();
+    for(const item of data.pending){
+      const btn=document.createElement("button");
+      btn.innerHTML='<span><strong class="entry-item-name">'+escaped(item.store)+' · '+escaped(item.category)+'</strong><span>今天还没有盘点记录</span></span><b>去盘点</b>';
+      const here=sameId(item.storeId,currentStore?.id);
+      if(currentViewName==="detail"){
+        if(!here||!sameId(item.categoryId,currentCategory?.id))continue;
+        btn.lastChild.textContent="去录入";
+        btn.onclick=()=>{byId("todayEntryCard").classList.remove("card-collapsed");byId("todayEntryCard").querySelector(".card-toggle-chevron").setAttribute("aria-expanded","true");byId("todayEntryCard").scrollIntoView()};
+      }else btn.onclick=async()=>{
+        if(!here)await selectStore({id:item.storeId,name:item.store});
+        if(sameId(item.storeId,currentStore?.id)&&currentViewName==="categories"){
+          const cat=categories.find(c=>sameId(c.id,item.categoryId));
+          if(cat)await selectCategory(cat);
+        }
+      };
+      el.append(btn);
+    }
+    if(byId("reminderSettings").open&&!pushBusy)showPush();
+  }catch{if(seq===countSeq)byId("countBrief").textContent="暂时无法核对";}
+  finally{if(seq===countSeq)countTimer=setTimeout(checkInbox,delay);}
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkInbox()});
+function countCategories(){
+  const select=byId("countCat"),old=select.value;
+  if(byId("countForm").hidden)return;
+  if(select.dataset.store===String(currentStore.id)&&select.options.length===categories.length&&
+     categories.every((c,i)=>sameId(select.options[i].value,c.id)&&select.options[i].text===String(c.name)))return;
+  select.dataset.store=String(currentStore.id);
+  select.replaceChildren(...categories.map(c=>new Option(c.name,c.id)));
+  const preferred=categories.find(c=>sameId(c.id,old))||categories.find(c=>String(c.name).includes("奶制品"));
+  if(preferred)select.value=preferred.id;
+  if(byId("reminderSettings").open)loadRule();
+}
+async function loadRule(){
+  const seq=++ruleSeq,categoryId=byId("countCat").value;
+  byId("countRule").hidden=true;
+  const msg=byId("countStatus");
+  if(!categoryId){msg.textContent="请先添加分类";return;}
+  msg.textContent="加载中…";
+  try{
+    const data=await apiPost("countSettings",{categoryId,storeId:currentStore.id});
+    if(seq!==ruleSeq)return;
+    byId("countEnabled").checked=data.enabled;
+    byId("countAt").value=data.time;
+    byId("countPeople").replaceChildren(...data.people.map(u=>{
+      const label=document.createElement("label"),input=document.createElement("input");
+      input.type="checkbox";input.value=u.id;input.checked=data.recipients.includes(u.id);
+      const span=document.createElement("span");
+      span.textContent=sameId(u.id,currentUser.id)?"我自己":u.name;
+      if(!sameId(u.id,currentUser.id))span.className="entry-item-name";
+      label.append(input,span);return label;
+    }));
+    byId("countOptions").hidden=!data.enabled;
+    byId("countRule").hidden=false;
+    msg.textContent="";
+  }catch(err){if(seq===ruleSeq)msg.textContent=err.message;}
+}
+byId("countCat").onchange=loadRule;
+byId("countRule").addEventListener("input",()=>byId("countStatus").textContent="");
+byId("countEnabled").onchange=e=>{byId("countOptions").hidden=!e.target.checked;byId("countStatus").textContent="";};
+byId("countSave").onclick=async()=>{
+  const msg=byId("countStatus"),btn=byId("countSave"),seq=ruleSeq;
+  const enabled=byId("countEnabled").checked,time=byId("countAt").value;
+  const recipients=Array.from(byId("countPeople").querySelectorAll(":checked"),x=>x.value);
+  if(enabled&&(!time||!recipients.length)){msg.textContent="请选择时间和至少一位接收人";return;}
+  btn.disabled=true;btn.textContent="保存中…";msg.textContent="";
+  try{
+    await apiPost("saveCountSettings",{storeId:currentStore.id,categoryId:byId("countCat").value,enabled,time,recipients});
+    if(seq!==ruleSeq)return;
+    msg.textContent=enabled?"提醒已保存":"提醒已关闭";
+    checkInbox();
+  }catch(err){if(seq===ruleSeq)msg.textContent=err.message;}
+  finally{btn.disabled=false;btn.textContent="保存提醒";}
+};
+byId("reminderSettings").ontoggle=()=>{
+  if(!byId("reminderSettings").open)return;
+  if(!byId("countForm").hidden)loadRule();
+  showPush();
+  if(!pushKey)checkInbox();
+  if(canPush()&&pushOn){
+    const owner=local.data;
+    navigator.serviceWorker.ready.then(r=>r.pushManager.getSubscription()).then(sub=>{
+      if(!sub&&owner===local.data&&!pushBusy){local.drop("pushDevice");showPush();}
+    }).catch(()=>{});
+  }
+};
+function showPush(){
+  const hint=byId("pushHint"),btn=byId("pushButton");
+  btn.hidden=true;
+  if(!canPush()){
+    hint.textContent=location.protocol==="https:"?"请用支持推送的浏览器。iPhone 请先添加到主屏幕，再从图标打开。":"请在手机或电脑浏览器中打开网页版并开启推送。";
+    return;
+  }
+  if(Notification.permission==="denied"){hint.textContent="请在系统设置中允许通知";return;}
+  if(!pushKey){hint.textContent="正在连接提醒服务…";return;}
+  pushOn=Notification.permission==="granted"&&local.get("pushDevice")===pushKey;
+  btn.hidden=false;
+  btn.textContent=pushOn?"关闭系统推送":"开启系统推送";
+  hint.textContent=pushOn?"本机已开启，退出登录后停止推送。":"登录过期后请重新开启。";
+}
+byId("pushButton").onclick=async()=>{
+  if(pushBusy)return;
+  const btn=byId("pushButton"),owner=local.data,enable=!pushOn;
+  pushBusy=btn.disabled=true;
+  btn.textContent="处理中…";
+  try{
+    if(enable&&await Notification.requestPermission()!=="granted")throw Error();
+    const registration=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(reject,10000))]);
+    let sub=await registration.pushManager.getSubscription();
+    if(enable&&!sub){
+      const key=Uint8Array.from(atob(pushKey.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
+      sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+    }
+    if(owner!==local.data)return;
+    if(sub)await apiPost("countDevice",{enabled:enable,subscription:sub.toJSON(),lang:i18n.lang});
+    if(owner!==local.data)return;
+    if(enable)local.set("pushDevice",pushKey);
+    else{local.drop("pushDevice");if(sub)await sub.unsubscribe();}
+    showPush();
+  }catch{
+    showPush();
+    byId("pushHint").textContent="推送设置未完成，请检查通知权限后重试。";
+  }finally{pushBusy=btn.disabled=false;}
+};
+if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",e=>{if(e.data==="checkCounts")checkInbox();});
 const LANG_KEY = "inventory_butler_lang";
 document.addEventListener("click", e => {
   const next = e.target.closest?.("button[data-lang]")?.dataset.lang;
