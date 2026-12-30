@@ -1,6 +1,6 @@
 {
-  "name": "库存管家",
-  "short_name": "库存管家",
+  "name": "SHED 库存管家",
+  "short_name": "SHED",
   "description": "每日录入库存剩余量,自动计算消耗与花费,并同步到 Google Sheet",
   "start_url": "./index.html",
   "display": "standalone",

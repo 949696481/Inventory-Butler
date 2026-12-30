@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>库存管家</title>
+<title>SHED 库存管家</title>
+<meta name="apple-mobile-web-app-title" content="SHED">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -238,6 +239,16 @@
   #view-login.wrong form { animation: shake .36s ease-out; }
   @keyframes shake { 20% { transform: translateX(-7px); } 45% { transform: translateX(5px); } 70% { transform: translateX(-3px); } }
 
+  .login-brand span { display: grid; justify-items: center; }
+  .login-brand small { color: var(--purple); font-size: 12px; font-weight: 600; letter-spacing: .28em; text-indent: .28em; }
+  :lang(en) .login-brand small { display: none; }
+  :lang(en) .login-brand { letter-spacing: .12em; text-indent: .12em; }
+  .lang { display: flex; justify-content: center; margin: 20px auto 0; }
+  .lang button { min-width: 72px; height: 44px; color: var(--ink-dim); font-size: 14px; }
+  .lang button[aria-pressed=true] { color: var(--purple); font-weight: 650; }
+  .lang-home { display: none; }
+  main:has(#view-stores[style*="display: block"]) .lang-home, main:has(#view-categories[style*="display: block"]) .lang-home { display: flex; }
+
   /* ---------- 开场动画。箱子和柱子的位置按 logo.svg 换算成百分比 ---------- */
   #splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; overflow: hidden; background: var(--wall); }
   .sp-logo { position: relative; width: min(50vw, 220px); aspect-ratio: 432 / 364; will-change: transform; }
@@ -338,7 +349,7 @@
   <!-- 登录 / 首次设置管理员账号 -->
   <div class="view" id="view-login">
     <div class="card" id="registerAdminCard" style="display:none;">
-      <div class="login-brand"><img src="logo.svg" alt="">库存管家</div>
+      <div class="login-brand"><img src="logo.svg" alt=""><span>库存管家<small data-lang="name">SHED</small></span></div>
       <h2>设置管理员账号</h2>
       <div class="config-body open">
         <label>你的名字</label>
@@ -354,7 +365,7 @@
       </div>
     </div>
     <div class="card" id="loginCard" style="display:none;">
-      <div class="login-brand"><img src="logo.svg" alt="">库存管家</div>
+      <div class="login-brand"><img src="logo.svg" alt=""><span>库存管家<small data-lang="name">SHED</small></span></div>
       <form class="config-body open" id="loginForm">
         <label for="loginUsername">用户名</label>
         <input id="loginUsername" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
@@ -368,6 +379,7 @@
         <div class="status-line" id="loginStatus"></div>
       </form>
     </div>
+    <div class="lang"><button type="button" data-lang="zh">中文</button><button type="button" data-lang="en">English</button></div>
   </div>
 
   <!-- 门店选择 -->
@@ -713,6 +725,7 @@
     <div id="entryHistoryList" style="display:none;margin-top:8px;"></div>
   </div>
 
+  <div class="lang lang-home"><button type="button" data-lang="zh">中文</button><button type="button" data-lang="en">English</button></div>
 </main>
 
 <!-- 下滑超过一屏才出现的"返回顶部"悬浮按钮,不属于任何 view,常驻在页面上。 -->
@@ -2124,7 +2137,7 @@ async function buildMonthlyCategorySheet(cat, startStr, endStr, monthLabel, stor
   else aoa.push(["可换算小计", "", "", ledgerMath.round(grandTotal)]);
   if (hasUnconverted) aoa.push(["有金额未换算或待核对，未计入小计"]);
 
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const ws = XLSX.utils.aoa_to_sheet(aoa.map(row => row.map(i18n.tr)));
   ws["!cols"] = [{ wch: 34 }, { wch: 10 }, { wch: 10 }, { wch: 16 }];
   ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 3 } }];
   return ws;
@@ -2160,7 +2173,7 @@ document.getElementById("monthlyExportBtn").addEventListener("click", async () =
     const wb = XLSX.utils.book_new();
     const used = new Set();
     cats.forEach((c, i) => XLSX.utils.book_append_sheet(wb, sheets[i], safeSheetName(c.name, used)));
-    XLSX.writeFile(wb, `${store.name}_${monthLabel}消耗表.xlsx`.replace(/[\\\/:*?"<>|]/g, "_"));
+    XLSX.writeFile(wb, i18n.tr(`${store.name}_${monthLabel}消耗表.xlsx`).replace(/[\\\/:*?"<>|]/g, "_"));
     statusEl.className = "status-line ok";
     statusEl.textContent = `已导出 ${monthLabel} 消耗表(${cats.length} 个分类)`;
   } catch (err) {
@@ -4818,6 +4831,634 @@ function makeCollapsible(cardEl, { defaultOpen = true } = {}) {
 // 外层展开后内层那个按钮控制的内容还是照原样藏着,点了跟没点一样。这三张卡
 // 不需要外层折叠,只留它们本来就有的那一个就够了。
 ["stockSummaryCard", "resultCard", "todayEntryCard"].forEach((id) => makeCollapsible(document.getElementById(id), { defaultOpen: true }));
+
+// ---------- 中英文 ----------
+// 原来的代码照旧写中文，这里只在显示时换成英文，不参与计算和保存。
+// 查不到的原样显示：门店、分类、物品和单位是大家自己填的，不翻译。
+// 加新文案时，在 EN 里补一行「中文|English」，{} 是会变的部分。
+const EN = `
+库存管家|SHED
+返回|Back
+返回顶部|Back to top
+账号|Team
+管理|Manage
+完成|Done
+退出|Log out
+登录|Log in
+登录中…|Logging in…
+用户名|Username
+密码|Password
+显示|Show
+隐藏|Hide
+记住用户名|Remember username
+设置管理员账号|Set up the admin account
+你的名字|Your name
+比如 Kevin|e.g. Kevin
+登录用的用户名|Used to log in
+设置密码|Set a password
+确认密码|Confirm password
+再输入一次密码|Type the password again
+创建管理员账号|Create admin account
+选择门店|Stores
+{} · 选择门店|{} · Stores
+新建门店名称|New store name
+比如 MollyTea Palo Alto|e.g. MollyTea Palo Alto
+保存门店|Save store
+选择分类|Categories
+新建分类名称|New category name
+比如 奶制品 / materials|e.g. Dairy / materials
+保存分类|Save category
+导出月度消耗表|Monthly usage report
+导出 Excel|Export Excel
+导出中…|Exporting…
+正在汇总各分类的消耗数据…|Adding up usage for each category…
+已导出 {} 消耗表({} 个分类)|Exported the {} usage report ({} categories)
+导出失败:{}|Export failed: {}
+这个门店还没有分类|This store has no categories yet
+{}(本月,到今天为止)|{} (month to date)
+{} 消耗表 — {}|{} usage — {}
+{}消耗表.xlsx|{} usage.xlsx
+品名|Item
+规格|Unit
+数量|Quantity
+总价格({})|Total cost ({})
+金额待核对|Check amount
+{}(币种未知,未换算)|{} (unknown currency, not converted)
+{}(未换算)|{} (not converted)
+{}(币种未知)|{} (unknown currency)
+{}(已删除)|{} (deleted)
+这个月没有消耗记录|No usage recorded this month
+合计|Total
+可换算小计|Subtotal (converted only)
+有金额未换算或待核对,未计入小计|Some amounts are not converted or need checking, and are not in the subtotal
+结算货币|Reporting currency
+消耗金额按这个换算显示|Usage costs are shown in this currency
+目前总库存|Stock on hand
+搜索物品…|Search items…
+点一个物品可以直接改库存|Tap an item to change its stock
+今天的记录|Today's count
+今天 {}|{}
+管理字段|Edit fields
+字段名,如 早盘点|Field name, e.g. Morning count
+数字|Number
+文字|Text
+普通字段|Regular field
+库存盘点|Stock count
+库存盘点(算消耗用)|Stock count (used to work out usage)
+库存盘点(已被其它字段占用)|Stock count (already used by another field)
+进货量|Received
+进货量(已被其它字段占用)|Received (already used by another field)
+{} · {}|{} · {}
+添加字段|Add field
+这个分类还没有配置录入字段,点上面"管理字段"添加|This category has no fields yet. Tap "Edit fields" above to add one
+还没有添加任何物品,请在下方"物品设置"里添加|No items yet. Add them under "Items" below
+计算今日消耗|Work out today's usage
+保存|Save
+今日消耗汇总|Today's usage
+消耗种类|Items used
+预计花费|Estimated cost
+暂估金额(含差额)|Rough cost (includes differences)
+保存记录|Save count
+学习报告|Review report
+店长专属|Managers only
+查看报告|Open report
+收起|Collapse
+提交时间|Submitted
+近 7 天|Last 7 days
+近 30 天|Last 30 days
+近 90 天|Last 90 days
+刷新报告|Refresh report
+填写人|Entered by
+商品|Item
+筛选状态|Filter by status
+查看更多|Show more
+查看学习依据|How this is worked out
+全部记录|All records
+刷新|Refresh
+展开|Expand
+有记录的日期会标一个小圆点,点日期看当天详情|Days with records have a dot. Tap a day to see it
+消耗汇总|Usage summary
+展开日历|Open calendar
+收起日历|Close calendar
+今日|Today
+上周|Last week
+本周|This week
+本月|This month
+点日期选起点,再点一次选终点;点同一天两次=只看这一天|Tap a start date, then an end date. Tap the same day twice to see only that day
+进货记录|Deliveries
+{} 进货记录|{} deliveries
+物品设置|Items
+全选|Select all
+删除选中|Delete selected
+名称,如 牛奶|Name, e.g. Milk
+单位,如 L|Unit, e.g. L
+单价|Unit price
+起始库存(可不填)|Starting stock (optional)
+填了这个,以后第一次真正盘点就能算出消耗;不填的话第一次盘点还是会显示"暂无消耗数据"|With this filled in, your first count can show usage. Without it, the first count shows "No usage yet"
+添加物品|Add item
+从 Excel 批量导入|Import from Excel
+表格第一行当标题(会跳过),第一列是物品名称(必须),第二列单位、 第三列单价可以不填|The first row is the header and is skipped. Column 1 is the item name (required). Column 2 is the unit and column 3 is the unit price, both optional
+库存不从表格导入,导入后请自己在"目前总库存" 里给每个物品设置库存|Stock is not imported. After importing, set each item's stock under "Stock on hand"
+选择 Excel 文件导入|Choose an Excel file
+表格格式很乱、列不固定、不想按上面的格式整理?可以用 AI 识别—— 会把表格内容发给 Claude 解析,导入前一样会给你看一遍预览再确认|Messy sheet? Let AI read it. The contents are sent to Claude, and you still see a preview before anything is imported
+AI 智能导入(格式随意)|AI import (any layout)
+自定义条目|Custom entries
+跟物品无关、按天记录的自由文本,比如"当日营业额"或者"应到货/实际缺"备注|Free text saved per day and not tied to an item, such as sales for the day or a note about a short delivery
+名称,如 当日营业额|Name, e.g. Daily sales
+添加自定义条目|Add custom entry
+账号管理|Team
+同事列表|Accounts
+账号详情|Account details
+还没有账号|No accounts yet
+添加账号|Add an account
+姓名|Name
+比如 小李|e.g. Lee
+登录用户名|Username
+角色|Role
+员工|Staff
+班长|Shift lead
+经理|Manager
+管理员|Admin
+所属门店|Store
+创建账号|Create account
+基本信息|Details
+所在门店|Stores
+重置密码|Reset password
+密码是单向加密存的,看不到原密码,只能设一个新的|Passwords are encrypted and can't be viewed. You can only set a new one
+设置新密码|New password
+删除这天|Delete this day
+编辑记录|Edit record
+取消|Cancel
+保存修改|Save changes
+历史版本|Past versions
+Excel 组件加载失败,请联网后重试|Couldn't load the Excel tool. Connect to the internet and try again
+请核对盘点、进货和单价,必须为有效数字|Check the count, received amount and price. They must be valid numbers
+同一物品有重复日期,请先核对原记录|An item has the same date twice. Check the original records first
+请填写非负的进货和盘点数量|Received and counted amounts can't be negative
+未盘点可留空|Leave blank if not counted
+请核对进货和晚盘是否填反|Check whether received and closing count were swapped
+晚盘比上次结存加已登记进货多 {}|The closing count is {} more than the last count plus deliveries
+请核对是否多写了一个 0,再查进货单|Check for an extra 0, then check the delivery slip
+请核对进货、调拨和晚盘|Check deliveries, transfers and the closing count
+中间有日期未盘,请核对期间进货和调拨|Some days in between were not counted. Check deliveries and transfers for those days
+当天推算用量 {},参考用量 {}|Usage today works out to {}. Typical usage is {}
+请核对晚盘是否少写了一个 0|Check whether the closing count is missing a 0
+请核对单位、进货和晚盘|Check the unit, deliveries and closing count
+活动日可按实保留|Keep it as is if it was a busy or promo day
+经常一起变化的 {} 今天用量平稳|{}, which usually moves with it, is steady today
+{} 今天用量也偏高|{} is also high today
+推算用量 {},近期单日中位数 {}|Usage works out to {}. The recent daily median is {}
+{} 天推算共用 {},平时每天约 {}|About {1} used over {0} days. Usual is about {2} a day
+请核对期间的进货和盘点|Check deliveries and counts for those days
+距上次盘点 {} 天,近期晚盘中位数 {}|{} days since the last count. The recent median closing count is {}
+本次只有 {},请核对是否少写了一个 0|This count is only {}. Check for a missing 0
+{} 已登记的晚盘比这次结存加期间进货多 {}|The closing count saved for {} is {} more than this count plus deliveries
+请一起核对|Check both
+待核对|To check
+已改数|Changed
+有说明|Explained
+全部|All
+待核对 {}|To check {}
+已改数 {}|Changed {}
+有说明 {}|Explained {}
+全部 {}|All {}
+优先核对|Check first
+轻提示|Minor
+{} · {} 盘点|{} · counted {}
+未填|blank
+时间未知|time unknown
+署名未知|name unknown
+最后保存 {}|Last saved by {}
+版本时间不完整,无法判断各项数量由谁填写|Version times are incomplete, so it's unclear who entered each number
+晚盘 {} · 后补|Closing count by {} · added later
+晚盘 {}|Closing count {}
+进货 {} 晚盘 {} 推算用量 {}|Received {}, closing count {}, usage {}
+进货 {} 晚盘 {}|Received {}, closing count {}
+进货 {}|Received {}
+填写说明 {}|Note: {}
+已标注|Noted
+{} 结存 {},期间登记进货共 {}|{} count was {}, with {} delivered since
+查看 {} 次数量修改|See {} changes
+原填 {}|First entered by {}
+改数 {}|Changed by {}
+查看当天记录|Open that day
+正在读取当天记录…|Loading that day…
+重新读取当天记录|Try loading that day again
+这个范围内没有符合条件的记录|Nothing matches in this range
+加载中…|Loading…
+正在核对盘点记录…|Checking the counts…
+{} 至 {} · 门店时间 {} 更新|{} to {} · updated {} store time
+{} 项待核对,其中 {} 项优先|{} to check, {} of them first
+按提交时间检查 {} 项|{} entries checked by submit time
+晚间填写或隔天补录本身不算异常|Entering late or the next day is not a problem by itself
+按现有流水复算|Worked out again from the current records
+署名取自记录,差额和改数都需要结合实盘判断|Names come from the records. Judge differences and changes against the real count
+全部填写人|Everyone
+全部商品|All items
+已核实,属于正常波动|Checked, normal variation
+之前填错了,已更正|Was wrong, now fixed
+已核实,按实盘保留|Checked, keep the real count
+客流比平时高|Busier than usual
+促销或活动|Promo or event
+报损或调拨|Waste or transfer
+近期中位数|recent median
+同星期几加权|same weekday, weighted
+近七次趋势|trend of the last 7
+周日|Sunday
+周一|Monday
+周二|Tuesday
+周三|Wednesday
+周四|Thursday
+周五|Friday
+周六|Saturday
+日|Su
+一|Mo
+二|Tu
+三|We
+四|Th
+五|Fr
+六|Sa
+正在积累样本 · {}|Collecting data · {}
+有效单日记录满 14 次后启用用量判断|Usage checks start after 14 valid daily records
+库存差额仍会提醒|Stock differences are still flagged
+{}参考用量 {} · {}|{} typical usage {} · {}
+近期 {} 个有效单日的中位数为 {}|The median of the last {} valid days is {}
+近 12 周有 {} 个可比的{}|The last 12 weeks have {} comparable {}s
+最近 {} 次可比预测中,平均绝对误差从 {} 降至 {}|Over the last {} comparable forecasts, the average error fell from {} to {}
+单日高耗核对参考线约 {}|Daily usage above about {} gets checked
+异常差额、疑似多写或少写 0 另行核对|Odd differences and extra or missing 0s are checked separately
+用量经常一起变化的商品有 {}|Items that usually move together: {}
+尚未发现稳定的关联商品,暂不交叉提醒|No items reliably move together yet, so there are no cross-checks
+高耗反馈中,正常波动 {} 次,已更正 {} 次|High usage feedback: {} normal, {} corrected
+特殊情况 {} 次已排除|{} special cases left out
+高耗判断的容差已放宽约 {}|The high usage limit is about {} looser
+高耗判断的容差已收紧约 {}|The high usage limit is about {} tighter
+高耗容差保持默认|The high usage limit is at its default
+仅使用今天以前的记录|Only records before today are used
+更正、补录或撤销标注后自动重算|It updates after corrections, late entries or removed notes
+标注本次情况(可选)|Add a note (optional)
+取消原标注|Remove the note
+未标注|No note
+保存后才会学习|It learns only after you save
+客流高峰、活动和报损调拨不计入平日用量|Rushes, events, waste and transfers don't count as normal usage
+确认保存不会自动标为正常|Saving does not mark it as normal
+{} · 轻提示|{} · Minor
+{} · 请核对|{} · Please check
+{} · 请更正|{} · Please fix
+已核对 {} 项,按实盘数量保存|I checked {} item(s). Save the real count
+请修正数量后再保存|Fix the numbers before saving
+请修改数量,或核对后勾选确认|Change the numbers, or tick to confirm after checking
+请重新登录|Please log in again
+服务器请求太频繁了,请稍等几秒再试一次|Too many requests. Wait a few seconds and try again
+网络不太稳定,请检查网络后重试|The connection is unstable. Check it and try again
+人民币|Chinese yuan
+美元|US dollar
+欧元|Euro
+英镑|British pound
+日元|Japanese yen
+港币|Hong Kong dollar
+新台币|New Taiwan dollar
+韩元|Korean won
+人民币 CNY|Chinese yuan CNY
+美元 USD|US dollar USD
+欧元 EUR|Euro EUR
+英镑 GBP|British pound GBP
+日元 JPY|Japanese yen JPY
+港币 HKD|Hong Kong dollar HKD
+新台币 TWD|New Taiwan dollar TWD
+韩元 KRW|Korean won KRW
+还没有门店,点右上角"管理"添加一个|No stores yet. Tap "Manage" at the top right to add one
+删除这个门店?此操作会删除这个门店的所有分类/物品/记录数据,且无法恢复|Delete this store? All its categories, items and records are deleted and can't be recovered
+请输入门店名称|Enter a store name
+保存失败: {}|Couldn't save: {}
+加载失败: {}|Couldn't load: {}
+缺货 {}|Out {}
+偏低 {}|Low {}
+还没有分类,点右上角"管理"添加一个|No categories yet. Tap "Manage" at the top right to add one
+请输入分类名称|Enter a category name
+保存中…|Saving…
+删除分类会连同它的所有字段/物品/历史记录一起删除,且无法恢复|Deleting a category also deletes all its fields, items and history, and can't be undone
+确定要删除"{}"吗?请输入分类名称确认:|Delete "{}"? Type the category name to confirm:
+输入的名称不匹配,已取消删除|The name doesn't match. Nothing was deleted
+正在加载库存…|Loading stock…
+正在核对最新库存…|Checking the latest stock…
+没连上,现在看到的是上次的数据|Not connected. You are seeing the last saved data
+加载失败,请返回重试|Couldn't load. Go back and try again
+未能加载记录|Couldn't load the records
+重试|Try again
+没连上,暂时不能计算和保存|Not connected. You can't calculate or save right now
+填的数还在|Your numbers are still here
+还没有物品|No items yet
+本分类无需换算|No conversion needed
+获取汇率中…|Getting exchange rates…
+暂无可用汇率|No exchange rates available
+汇率更新于 {}|Rates updated {}
+汇率获取失败: {}|Couldn't get exchange rates: {}
+修改失败: {}|Couldn't change it: {}
+删除|Delete
+删除这个字段?历史记录里这个字段的数据不会再显示,但不会真的清掉|Delete this field? Its past data will be hidden, not erased
+请输入字段名称|Enter a field name
+添加失败: {}|Couldn't add: {}
+删除这个自定义条目?已经记录的历史值不会再显示,但不会真的清掉|Delete this custom entry? Its past values will be hidden, not erased
+没有匹配的物品|No matching items
+物品|Item
+上次 {}|Last: {}
+暂无记录|none
+展开全部(还有 {} 项)|Show all ({} more)
+展开全部|Show all
+(还有 {} 项)|({} more)
+请检查进货和晚盘的数字格式|Check the numbers for received and closing count
+有金额未换算|Some amounts not converted
+{} 进货 {}|{} received {}
+仅进货,消耗待盘点|Delivery only. Usage shows after a count
+缺少可靠基准,暂不计算消耗|No earlier count to compare with, so no usage yet
+晚盘高出 {}|Closing count is {} higher
+看起来补货了|Looks restocked
+{} 用了 {}|{}: used {}
+{}(由 {} 于 {} 记录)|{} (saved by {}, {})
+未知时间|unknown time
+以下物品已有记录:|These items already have a record:
+是否覆盖?旧版本会保留在历史记录里|Replace them? The old versions stay in the history
+记录又有变动,请重新核对后保存|The records changed again. Check them, then save
+请重新计算今天的消耗|Work out today's usage again
+还没有填写任何内容|Nothing entered yet
+已取消|Canceled
+未能确认保存结果,请检查历史记录|Couldn't confirm the save. Check the history
+已保存 ✓|Saved ✓
+已保存,刷新失败|Saved, but the refresh failed
+请重新打开分类,无需再次提交|Open the category again. No need to save again
+未确认保存成功,输入已保留|The save isn't confirmed. Your numbers are still here
+请核对记录|Check the records
+刷新失败,请重新打开分类|Couldn't refresh. Open the category again
+缺货|Out of stock
+库存偏低|Low stock
+库存偏低 · 预计可维持{}|Low stock · {} left
+最近 30 天日均消耗约 {},目前库存 {},预计还能维持{}|About {} used a day over the last 30 days. {} in stock, enough for {}
+消耗记录不满 1 周,参考建物品时的起始库存 {},目前库存 {},已经低于起始库存的 20%|Less than a week of records. Starting stock was {} and there is {} now, below 20%
+不到半天|less than half a day
+详情|Details
+缺货/库存偏低({})|Out or low ({})
+这个分类还没有设置"库存盘点"字段,点"管理字段"添加一个才能开始自动算库存/消耗|This category has no stock count field. Tap "Edit fields" to add one, and stock and usage will be worked out for you
+点击设置|Tap to set
+直接修改总库存(不会生成消耗记录)|Changes the stock directly (no usage is recorded)
+总库存|Stock on hand
+这段时间没有消耗记录|No usage in this period
+未换算或金额待核对|Not converted or needs checking
+{}(已删除) 用了 {}|{} (deleted): used {}
+含未换算或待核对金额|Includes amounts not converted or to check
+这段时间没有进货记录|No deliveries in this period
+进货总金额|Total deliveries
+消耗总金额|Total usage
+未换算或缺单价|Not converted or no price
+未换算或缺金额|Not converted or no amount
+删除 {} 这一天的所有记录?|Delete all records for {}?
+删除 {} 由「{}」录入/编辑的 {} 条记录?其他人当天的记录不受影响|Delete the {2} records {1} entered or edited on {0}? Other people's records that day stay
+已删除,刷新失败,请重新打开分类|Deleted, but the refresh failed. Open the category again
+删除失败: {}|Couldn't delete: {}
+未知|Unknown
+查看编辑历史|See edit history
+编辑历史|Edit history
+收起历史|Close history
+这天没有记录|No records for this day
+{} {} (已被覆盖)|{} {} (replaced)
+未知 {}|Unknown {}
+{} (空)|{} (empty)
+(空)|(empty)
+{} 记录|{} records
+当日备注|Notes for the day
+点击编辑|Tap to edit
+未填写|Not filled in
+{} 最后编辑于 {}|{}, last edited {}
+删除这部分|Delete this part
+删除我的记录|Delete my records
+今日进货|Deliveries
+今日消耗|Usage
+暂无消耗数据|No usage yet
+今日总消耗|Total usage
+有金额未换算或待核对|Some amounts not converted or to check
+还没有记录的物品(补录):|Items with no record yet (add now):
+这条记录还没有被改过|This record has never been changed
+未知 · {}|Unknown · {}
+恢复此版本|Use this version
+已填入历史版本,确认无误后点"保存修改"|The old version is filled in. If it looks right, tap "Save changes"
+同事刚更新了这条记录,请重新打开分类核对后再保存|A teammate just updated this record. Open the category again and check before saving
+请核对历史记录|Check the history
+已保存修改 ✓|Changes saved ✓
+未确认保存成功: {}|The save isn't confirmed: {}
+已选 {} 项|{} selected
+解锁|Unlock
+锁定|Lock
+编辑|Edit
+先勾选要删除的物品|Tick the items to delete first
+删除选中的 {} 个物品?历史记录里名字还会保留,但不能再录入它们的数据了|Delete the {} selected items? Their names stay in the history, but you can't record them any more
+{} 等|{} and more
+已删除 {} 个|Deleted {}
+已删除 {} 个,跳过 {} 个已锁定的|Deleted {}, skipped {} locked
+批量删除失败: {}|Couldn't delete the items: {}
+锁定失败: {}|Couldn't lock: {}
+解锁「{}」需要输入管理员密码:|Enter the admin password to unlock "{}":
+解锁失败: {}|Couldn't unlock: {}
+删除物品「{}」?历史记录里这个物品的名字还会保留,但不能再录入它的数据了|Delete "{}"? Its name stays in the history, but you can't record it any more
+名称不能为空|The name can't be empty
+确认导入到「{}」({} 个物品)|Import into "{}" ({} items)
+检查每行的货币,没识别出来的默认用「{}」,可以改|Check the currency on each row. Anything not recognized uses "{}", and you can change it
+确认导入|Import
+解析中…|Reading…
+解析表格中…|Reading the sheet…
+文件解析失败: {}|Couldn't read the file: {}
+没有解析到任何物品名称,检查一下表格格式|No item names found. Check the sheet layout
+导入完成:新增 {} 个|Import done: {} added
+导入完成:新增 {} 个,跳过 {} 个已存在的({})|Import done: {} added, {} skipped because they already exist ({})
+导入失败: {}|Import failed: {}
+表格是空的|The sheet is empty
+AI 识别中,可能要几秒…|AI is reading it. This can take a few seconds…
+AI 识别失败: {}|AI couldn't read it: {}
+AI 没有识别到任何物品,换固定格式导入试试|AI found no items. Try the fixed layout import
+这个账号还没有分配任何门店,请联系管理员|This account has no store yet. Ask your admin
+请输入用户名和密码|Enter your username and password
+两次输入的密码不一致|The passwords don't match
+门店已删除|Deleted store
+还没有门店|No stores yet
+移除|Remove
+改角色失败: {}|Couldn't change the role: {}
+把「{}」从这家店移除?|Remove {} from this store?
++ 添加到这家店|+ Add to this store
+移除失败: {}|Couldn't remove: {}
+用户名不能为空|The username can't be empty
+已保存|Saved
+请输入新密码|Enter a new password
+密码已重置|Password reset
+重置失败: {}|Couldn't reset: {}
+创建失败: {}|Couldn't create: {}
+AI 拒绝处理这份数据,换成不联网的固定格式导入试试|AI declined this data. Try the fixed layout import
+AI 没有返回可解析的结果,请重试|AI returned nothing usable. Try again
+AI 识别失败(状态码 {})|AI failed (code {})
+不能修改管理员账号的角色|The admin's role can't be changed
+不能删除管理员账号|The admin account can't be deleted
+不能把权限改得比自己还高|You can't give a role above your own
+分类名称不能为空|The category name can't be empty
+只能删除自己录入的记录|You can only delete your own records
+同一物品不能重复提交|The same item was submitted twice
+字段列表已变更,请刷新|The fields changed. Please refresh
+字段名称不能为空|The field name can't be empty
+字段已变更,请重新打开分类|The fields changed. Open the category again
+密码不对|Wrong password
+已经有一个「库存盘点」字段了,每个分类只能设一个,请先把旧的删掉或改成普通字段|There is already a stock count field. Each category can have one, so delete the old one or make it a regular field first
+已经有一个「进货量」字段了,每个分类只能设一个,请先把旧的删掉或改成普通字段|There is already a received field. Each category can have one, so delete the old one or make it a regular field first
+已经有一个叫「{}」的分类了|There is already a category called "{}"
+已经有一个叫「{}」的门店了|There is already a store called "{}"
+库存、进货或单价已变化,请刷新记录后重新计算|The stock, deliveries or price changed. Refresh and work it out again
+库存或金额不是有效数字|The stock or amount isn't a valid number
+找不到这个分类|Category not found
+找不到这个物品|Item not found
+找不到这个账号|Account not found
+找不到这个门店的账号记录|No account found for this store
+新密码不能为空|The new password can't be empty
+日期无效|Invalid date
+月份无效|Invalid month
+权限不够,做不了这个操作|You don't have permission to do this
+条目名称不能为空|The entry name can't be empty
+没有权限修改这个账号|You can't change this account
+没有权限删除这个账号|You can't delete this account
+没有权限操作这个门店的数据|You can't change this store's data
+没有权限查看这个门店的数据|You can't see this store's data
+没有查看此报告的权限|You can't see this report
+无法读取完整分类,未生成报告|Couldn't read the whole category, so there is no report
+物品不属于当前分类或已删除,请重新打开分类|This item was moved or deleted. Open the category again
+物品编号重复,请先核对物品列表|Two items share an ID. Check the item list
+用户名「{}」已经被使用|The username "{}" is taken
+用户名和密码不能为空|Enter a username and password
+用户名或密码不对|Wrong username or password
+管理员账号已经存在了|There is already an admin account
+表格返回不完整,请重试|The data came back incomplete. Try again
+角色不对|Invalid role
+请指定门店|Choose a store
+请核对录入内容|Check what you entered
+请核对盘点反馈,只有奶制品晚盘可以标注|Check the note. Only dairy closing counts can have one
+请检查奶制品盘点和进货字段|Check the dairy count and received fields
+请给这个账号选一个门店|Choose a store for this account
+请选近 7 天、30 天或 90 天|Choose the last 7, 30 or 90 days
+还没有配置 AI 识别用的 API key——需要在 Cloud Run 服务的环境变量里设置 ANTHROPIC_API_KEY|AI import isn't set up yet. Ask your admin
+这个物品被锁定了,请先解锁|This item is locked. Unlock it first
+门店名称不能为空|The store name can't be empty
+桌面端不支持这个操作|The desktop app can't do this
+进货|Received
+晚盘|Closing count
+早盘|Opening count
+晚盘库存|Closing count
+早盘库存|Opening count
+早盘点|Morning count
+晚盘点|Evening count
+当日营业额|Daily sales
+{} 进货:{} · 晚盘库存:{}|{} received: {} · closing count: {}
+{} 晚盘库存:{}|{} closing count: {}
+{} 进货:{}|{} received: {}
+{} 晚盘库存|{} closing count
+{}({} 个共同盘点日)|{} ({} shared count days)
+`;
+// 数量后面的常用单位顺手换掉，只影响显示
+const UNITS = { 桶: "tub", 盒: "box", 罐: "can", 听: "can", 袋: "bag", 瓶: "bottle", 包: "pack", 条: "sleeve", 卷: "roll", 箱: "case", 捆: "bundle", 个: "pc", 件: "pc", 斤: "jin", 份: "portion" };
+const i18n = (() => {
+  const exact = new Map(), patterns = [], cache = new Map(), seen = new WeakMap();
+  const norm = s => s.replace(/，/g, ",").replace(/？/g, "?").replace(/：\s*/g, ": ").replace(/（/g, "(").replace(/）/g, ")").replace(/；/g, ";").replace(/＋/g, "+").replace(/\s+/g, " ").trim();
+  const key = s => norm(s.replace(/([^\s\d]):(?=\S)/g, "$1: "));
+  for (const row of EN.trim().split("\n")) {
+    const [zh, en] = row.split("|"), k = key(zh);
+    if (!k.includes("{}")) { exact.set(k, en); continue; }
+    patterns.push([new RegExp("^" + k.split("{}").map(p => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("(.+?)") + "$"), en, k.replaceAll("{}", "").length]);
+  }
+  // 固定文字多的先比，免得被宽泛的句式抢走
+  patterns.sort((a, b) => b[2] - a[2]);
+  const months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" "), nums = "一两三四五六七八九十";
+  const hasZh = s => /[\u3400-\u9fff]/.test(s);
+  const unitRe = new RegExp("(\\d)\\s*([" + Object.keys(UNITS).join("") + "])(?![\\u3400-\\u9fff])", "g");
+  const units = s => UNITS[s.trim()] || s.replace(unitRe, (all, n, u, at) => {
+    const w = UNITS[u], single = /(^|[^\d.])1(\.0+)?$/.test(s.slice(0, at + 1));
+    return n + " " + (single || w === "jin" ? w : w === "box" ? "boxes" : w + "s");
+  });
+  const part = s => s.includes("、") ? s.split("、").map(part).join(", ") : one(s) ?? units(s);
+  function one(text) {
+    const s = key(text).replace(/(\d+)年(\d+)月/g, (_, y, m) => months[m - 1] + " " + y), bare = s.replace(/。$/, ""), stop = s === bare ? "" : ".";
+    if (!hasZh(s)) return s;
+    if (exact.has(bare)) { const e = exact.get(bare); return e + (/[.?!:…]$/.test(e) ? "" : stop); }
+    const d = bare.match(/^(半天|([一两三四五六七八九十]|\d+)天(半)?)(左右)?$/);
+    if (d) {
+      const n = d[2] ? (nums.indexOf(d[2]) + 1 || +d[2]) : 0;
+      return (d[4] ? "about " : "") + (n ? `${n}${d[3] ? ".5" : ""} day${n > 1 || d[3] ? "s" : ""}` : "half a day");
+    }
+    for (const [re, en] of patterns) {
+      const m = bare.match(re);
+      if (!m) continue;
+      let i = 0;
+      const out = en.replace(/\{(\d?)\}/g, (_, n) => part(m[n === "" ? ++i : +n + 1]));
+      return (out + (/[.?!:]$/.test(out) ? "" : stop)).replace(/、/g, ", ");
+    }
+    return null;
+  }
+  // 整句查不到就按句子拆开再查，每句各自决定翻不翻
+  function tr(text) {
+    if (typeof text !== "string" || !hasZh(text)) return text;
+    if (cache.has(text)) return cache.get(text);
+    const pad = text.match(/^\s*/)[0], end = text.match(/\s*$/)[0];
+    const parts = text.split("\n\n").length > 1 || /\n\S/.test(text.trim()) && !exact.has(key(text)) && !/^\s{4}/m.test(text) ? text.trim().split("\n") : [text.trim()];
+    const out = pad + units(parts.map(line => {
+      const whole = /。./.test(line) ? null : one(line);
+      if (whole !== null) return whole;
+      const bits = key(line).match(/[^。]+。?/g) || [line];
+      return bits.length > 1 ? bits.map(b => one(b) ?? b.trim()).join(" ") : line;
+    }).join("\n")) + end;
+    if (cache.size > 3000) cache.clear();
+    cache.set(text, out);
+    return out;
+  }
+  let lang = "zh";
+  const attrs = ["placeholder", "title", "aria-label"];
+  // seen 记着每处的中文原文，切回中文时还原
+  function swap(owner, name, now, write) {
+    const all = seen.get(owner) || {}, was = all[name];
+    const zh = was && was.out === now ? was.zh : now, out = lang === "en" ? tr(zh) : zh;
+    if (hasZh(zh)) { all[name] = { zh, out }; seen.set(owner, all); }
+    if (out !== now) write(out);
+  }
+  const names = ".tile-avatar, .tile-name, .stock-tile-name, .low-stock-digest-name, .entry-item-name"; // 大家自己起的名字
+  function visit(node) {
+    if (node.nodeType === 3 && node.parentElement?.closest(names)) return;
+    if (node.nodeType === 3) return swap(node, "text", node.data, v => { node.data = v; });
+    if (node.nodeType !== 1 || /^(SCRIPT|STYLE)$/.test(node.tagName) || node.dataset?.lang) return;
+    for (const a of attrs) if (node.hasAttribute(a)) swap(node, a, node.getAttribute(a), v => node.setAttribute(a, v));
+    node.childNodes.forEach(visit);
+  }
+  const watch = new MutationObserver(list => {
+    for (const m of list) {
+      if (m.type === "childList") m.addedNodes.forEach(n => { if (n.isConnected) visit(n); });
+      else if (m.type === "attributes") swap(m.target, m.attributeName, m.target.getAttribute(m.attributeName) ?? "", v => m.target.setAttribute(m.attributeName, v));
+      else if (m.target.parentElement && !m.target.parentElement.dataset.lang) visit(m.target);
+    }
+  });
+  const native = {};
+  for (const f of ["alert", "confirm", "prompt"]) { native[f] = window[f]; window[f] = (m, ...rest) => native[f].call(window, lang === "en" ? tr(m) : m, ...rest); }
+  function set(next) {
+    lang = next === "en" ? "en" : "zh";
+    watch.disconnect();
+    document.documentElement.lang = lang === "en" ? "en" : "zh-CN";
+    document.title = lang === "en" ? "SHED" : "SHED 库存管家";
+    visit(document.body);
+    document.querySelectorAll("button[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    if (lang === "en") watch.observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: attrs });
+  }
+  return { set, tr: s => lang === "en" ? tr(s) : s, get lang() { return lang; } };
+})();
+const LANG_KEY = "inventory_butler_lang";
+document.addEventListener("click", e => {
+  const next = e.target.closest?.("button[data-lang]")?.dataset.lang;
+  if (!next) return;
+  i18n.set(next);
+  saveLang(next);
+});
+
+const saveLang = lang => localStorage.setItem(LANG_KEY, lang);
+// 选过就用选的。没选过：已经在用的手机保持中文，新手机跟随系统语言。
+i18n.set(localStorage.getItem(LANG_KEY) || (localStorage.getItem(SESSION_KEY) || localStorage.getItem("inventory_butler_username_v2") || /^zh/i.test(navigator.language) ? "zh" : "en"));
 
 // ---------- 开场动画 ----------
 // 动画放着的时候，登录恢复和数据照常在后面加载；放完还没好，箱子会一直轻轻跳，直到能用。
