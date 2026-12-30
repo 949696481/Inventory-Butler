@@ -111,6 +111,7 @@
   /* 物品多时，手指不用划到最底下才能算 */
   #calcBtn, #saveDirectBtn { position: sticky; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 5; }
 
+  header #scrollTopBtn { position:static; flex:none; border-color:transparent; background:var(--purple-soft); }
   #scrollTopBtn {
     position: fixed; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 30;
     width: 44px; height: 44px; padding: 0; border: 1px solid var(--purple-line); border-radius: 50%; background: #fff; color: var(--purple); font-size: 18px; line-height: 42px; text-align: center;
@@ -174,25 +175,53 @@
   .field-row-actions button { min-width: 40px; height: 44px; color: var(--ink-dim); }
   .field-row-actions button:disabled { opacity: .3; cursor: default; }
 
-  .stock-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(133px,100%),1fr)); gap:10px; }
-  .stock-tile { border-radius: var(--radius); }
-  .stock-tile-name { color: var(--ink-dim); font-size: 13px; }
-  .stock-tile-value { font-size: 22px; line-height: 1.35; font-weight: 700; }
-  .stock-tile-value .unit { margin-left: 2px; color: var(--ink-dim); font-size: 13px; font-weight: 400; }
-  .stock-tile-hint { color: var(--ink-dim); font-size: 13px; }
-  .stock-tile-more .stock-tile-hint { color: var(--purple); font-weight: 600; }
-  .stock-tile-status { font-size: 13px; font-weight: 600; }
-
-  .low-stock-digest-title { color: var(--ink-dim); font-size: 13px; }
-  .low-stock-digest-row { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; min-height: 40px; cursor: pointer; }
-  #lowStockDigest { margin-bottom: 12px; }
-  .low-stock-detail-toggle, .low-stock-digest-toggle { padding: 8px 0; color: var(--purple); font-size: 14px; font-weight: 550; cursor: pointer; }
-  .low-stock-detail-body { flex-basis: 100%; margin-bottom: 8px; padding: 10px 12px; border-radius: var(--radius); background: var(--purple-soft); color: var(--ink-dim); font-size: 13px; line-height: 1.55; cursor: default; }
-  .low-stock-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
-  .low-stock-dot-out { background: var(--danger); }
-  .low-stock-dot-low { background: #d99a1c; }
-  .low-stock-digest-name { font-weight: 600; }
-  .low-stock-digest-detail { color: var(--ink-dim); font-size: 14px; }
+  /* 总数、需要关注和四个互斥状态共用一份统计。 */
+  .stock-filters { margin-bottom:14px; }
+  .stock-overview { display:flex; justify-content:space-between; align-items:stretch; padding:16px 20px; gap:10px; border-radius:18px; color:white; background:linear-gradient(120deg,#243659,#192643); }
+  .stock-overview button { border-radius:12px; }
+  .stock-overview button:focus-visible { outline-color:#cfdbff; }
+  .stock-attention { flex:1; text-align:left; padding:0 4px; display:flex; flex-direction:column; justify-content:center; gap:3px; }
+  .stock-attention span { color:#d3dff8; font-size:14px; font-weight:550; }
+  .stock-attention b { font-size:38px; line-height:1.12; letter-spacing:-1px; }
+  .stock-attention small { color:#f4f7ff; font-size:13px; }
+  .stock-attention[aria-pressed=true] span { color:#ffcf89; }
+  .stock-ring { position:relative; width:96px; height:96px; flex:none; display:grid; place-content:center; line-height:1.2; }
+  .stock-ring svg { position:absolute; inset:0; width:100%; height:100%; transform:rotate(-90deg); }
+  .stock-ring b { font-size:22px; letter-spacing:-.5px; }
+  .stock-ring small { font-size:12px; color:#dee7ff; }
+  .stock-ring[aria-pressed=true] small { color:white; font-weight:650; }
+  .stock-ring:not([aria-pressed=true]) { background:#101c34; border-radius:50%; }
+  .stock-legend { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin-top:8px; }
+  .stock-legend button { min-height:46px; display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:0 6px; padding:5px 2px; color:var(--tone); background:var(--wash); border:1px solid transparent; border-radius:10px; font-size:13px; }
+  .stock-legend b { font-size:16px; }
+  .stock-legend button[aria-pressed=true] { background:var(--tone); color:white; }
+  .stock-legend button:enabled:hover { border-color:var(--tone); }
+  .stock-legend button:disabled { cursor:default; background:#f6f6f9; color:var(--ink-dim); }
+  .stock-filters button:disabled { cursor:default; }
+  .stock-legend:lang(en) button { flex-direction:column; line-height:1.4; }
+  .stock-legend:lang(en) button span { font-size:12px; }
+  .stock-line { border-bottom:1px solid var(--line); }
+  .stock-tile { width:100%; display:grid; align-items:center; grid-template-columns:minmax(0,1fr) auto 25%; text-align:left; min-height:56px; gap:10px; padding:8px 4px; border-radius:7px; overflow-wrap:anywhere; }
+  button.stock-tile:hover { background:#f8f7fc; }
+  .stock-tile-name { font-weight:600; min-width:0; }
+  .stock-tile-value { min-width:0; text-align:right; font-size:21px; font-weight:650; }
+  .stock-tile-value .unit { margin-left:4px; font-size:13px; font-weight:400; color:var(--ink-dim); }
+  .stock-tile-status { font-size:12px; background:var(--wash); color:var(--tone); padding:4px 8px; line-height:1.5; border-radius:7px; font-weight:600; }
+  .stock-tile-status::before, .entry-state::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:currentColor; margin-right:5px; vertical-align:2px; }
+  .entry-state { color:var(--tone); }
+  .stock-reason { display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--warn); font-size:13px; padding:0 4px; margin-top:-7px; }
+  .low-stock-detail-toggle { color:var(--purple); font-weight:600; min-height:40px; min-width:44px; text-align:right; }
+  .low-stock-detail-body { padding:12px; background:var(--purple-soft); color:var(--ink-dim); font-size:14px; border-radius:10px; margin:0 0 10px; overflow-wrap:anywhere; }
+  .stock-tile-more { display:block; text-align:center; min-height:44px; color:var(--purple); font-weight:600; font-size:14px; }
+  #returnToEntry { display:block; width:100%; margin-top:14px; min-height:44px; font-weight:600; color:var(--purple); background:var(--purple-soft); border-radius:12px; }
+  #returnToEntry[hidden] { display:none; }
+  @media (max-width:400px) {
+    .stock-legend button { flex-direction:column; }
+    .stock-overview { padding:14px 16px; }
+    .stock-tile { gap:6px; }
+    .stock-tile-status { padding-inline:6px; }
+    .stock-tile-value { font-size:19px; }
+  }
 
   .item-search { position: relative; margin-bottom: 12px; }
   .item-search-dropdown { display: none; position: absolute; inset: calc(100% + 4px) 0 auto; z-index: 20; max-height: 260px; overflow-y: auto; border: 1px solid var(--purple-line); border-radius: var(--radius); background: #fff; box-shadow: 0 8px 24px rgb(31 24 48 / .14); }
@@ -319,24 +348,8 @@
   [data-stock="low"] { --tone:#825100; --wash:#fff6df; --edge:#e9c577; }
   [data-stock="ok"] { --tone:#21674e; --wash:#edf8f2; --edge:#bddfce; }
   [data-stock="unknown"] { --tone:#56576b; --wash:#f4f5f8; --edge:#d5d7e0; }
-  .stock-filters { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px; }
-  .stock-filters button { display:flex; align-items:center; gap:5px; min-height:38px; padding:5px 9px; border:1px solid var(--edge,var(--purple-line)); color:var(--tone,var(--purple)); border-radius:9px; font-size:13px; }
-  .stock-filters button[aria-pressed=true] { background:var(--tone,var(--purple)); border-color:transparent; color:#fff; }
-  .stock-filters button:disabled { color:var(--ink-dim); border-color:var(--line); cursor:default; }
-  .stock-filters b { font-size:15px; }
-  .stock-tile { display:flex; flex-direction:column; align-items:flex-start; padding:11px 12px; background:var(--wash,#fff); border:1px solid var(--edge,var(--purple-line)); text-align:left; overflow-wrap:anywhere; min-width:0; }
-  .stock-tile:not(button) { cursor:default; }
-  button.stock-tile:hover, .stock-filters button:enabled:hover { box-shadow:inset 0 0 0 1px var(--tone,var(--purple)); }
-  .stock-tile-name { font-size:15px; color:var(--ink); font-weight:600; margin-bottom:8px; }
-  .stock-tile-value { margin-top:auto; font-size:24px; }
-  .stock-tile .stock-tile-status, .stock-tile .stock-tile-value, .entry-state, .low-stock-digest-detail { color:var(--tone); }
-  .stock-tile-status::before, .entry-state::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:currentColor; margin-right:5px; vertical-align:2px; }
-  .stock-tile-more { align-items:center; justify-content:center; text-align:center; border-style:dashed; }
-  .low-stock-digest-row + .low-stock-digest-row { border-top:1px solid var(--line); }
-  .low-stock-digest-name { flex:1; min-width:80px; overflow-wrap:anywhere; }
   .entry-state { font-size:12px; font-weight:600; display:inline-block; margin-right:7px; }
   .entry-item-name { display:block; }
-  .stock-tile-more { grid-column:1/-1; padding:9px; }
   .entry-table input { scroll-margin-bottom:80px; }
   .card-toggle-chevron { width:32px; height:32px; border-radius:50%; background:var(--purple-soft); }
   .tile-note b { display:inline-block; border-radius:6px; padding:3px 7px; }
@@ -353,10 +366,6 @@
     #view-detail .detail-col + .detail-col { position:relative; }
     #view-detail .detail-col + .detail-col::before { position:absolute; content:""; top:24px; bottom:0; left:-24px; width:1px; background:var(--line); }
   }
-  :lang(en) .stock-filters { display:grid; grid-template-columns:repeat(6,1fr); }
-  :lang(en) .stock-filters button { grid-column:span 2; justify-content:center; padding-inline:3px; }
-  :lang(en) .stock-filters button:nth-child(n+4) { grid-column:span 3; }
-  :lang(en) .stock-filters[hidden] { display:none; }
   .entry-table .item-name-cell { overflow-wrap:anywhere; max-width:180px; }
   .entry-table th:not(:first-child) { text-align:center; }
   .entry-table tr:focus-within td { background:var(--purple-soft); }
@@ -370,7 +379,6 @@
   #view-detail h2 > .btn-ghost + .card-toggle-chevron { margin-left:0; }
   #view-detail .card { min-width:0; }
   @media (max-width:480px) {
-    .stock-filters button { flex:1 0 auto; min-height:42px; justify-content:center; }
     .entry-table input:not([type=checkbox]):not([type=file]) { min-width:72px; padding:0 6px; }
   }
   #countCenter { max-width:640px; margin:18px auto 0; }
@@ -624,13 +632,13 @@
     <div class="card" id="stockSummaryCard" style="display:none;">
       <h2>目前总库存<span id="readState"></span></h2>
       <div id="stockFilters" class="stock-filters" role="group" aria-label="库存状态"></div>
-      <div id="lowStockDigest" style="display:none;"></div>
       <div class="item-search" id="stockSummarySearch" style="display:none;">
         <input type="text" id="stockSummarySearchInput" placeholder="搜索物品…">
         <div class="item-search-dropdown" id="stockSummarySearchDropdown"></div>
       </div>
       <div id="stockSummary"></div>
       <p id="stockEditHint" class="hint" style="margin:10px 0 0;" hidden>点一个物品可以直接改库存</p>
+      <button type="button" id="returnToEntry" hidden>去录入</button>
     </div>
 
     <section id="managerReview" class="card" hidden>
@@ -1834,17 +1842,28 @@ let currentDayLabel = "";
 // 完成前页面很矮),所以恢复要多试几次,等内容撑起高度后才滚得到位。
 let currentViewName = null;
 const savedScrollY = {};
+let scrollRestore;
 function restoreScrollFor(name) {
+  scrollRestore?.abort();
+  const task = scrollRestore = new AbortController();
   const target = savedScrollY[name] || 0;
-  let attempts = 0;
-  const tryScroll = () => {
-    window.scrollTo(0, target);
-    attempts++;
-    if (attempts < 8) requestAnimationFrame(tryScroll);
-  };
-  requestAnimationFrame(tryScroll);
-  [150, 400, 900].forEach(delay => setTimeout(() => window.scrollTo(0, target), delay));
+  const stop = () => task.abort();
+  // 页面内容异步出现时才重试。用户已操作或切换页面，放弃旧的滚动目标。
+  for (const event of ["pointerdown","touchstart","wheel","keydown"]) {
+    window.addEventListener(event,stop,{capture:true,passive:true,signal:task.signal});
+  }
+  function attempt() {
+    if (task.signal.aborted) return;
+    window.scrollTo(0,target);
+    if (Math.abs(window.scrollY-target)<1) stop();
+  }
+  requestAnimationFrame(attempt);
+  if (target) {
+    for (const delay of [80,180,400,900,1600]) setTimeout(attempt,delay);
+    setTimeout(stop,1700);
+  }
 }
+
 
 // 下滑超过一屏("初始页面"的高度,也就是 window.innerHeight)才冒出"返回顶部"
 // 按钮,不到这个量就不显示,避免页面本来就很短的时候也常驻一个没用的按钮。
@@ -1852,7 +1871,7 @@ const scrollTopBtn = document.getElementById("scrollTopBtn");
 window.addEventListener("scroll", () => {
   scrollTopBtn.style.display = window.scrollY > window.innerHeight ? "block" : "none";
 }, { passive: true });
-scrollTopBtn.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+scrollTopBtn.addEventListener("click", () => window.scrollTo({ top:0, behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" }));
 
 function applyRoleUI() {
   const canManage = isShiftLeaderUp();
@@ -1883,6 +1902,9 @@ function showView(name) {
   const manageBtn = document.getElementById("manageBtn");
   const accountsBtn = document.getElementById("accountsBtn");
   const logoutBtn = document.getElementById("logoutBtn");
+  // 库存数字在列表右侧，返回顶部按钮放到固定顶栏，避免遮挡读数。
+  if (name === "detail") logoutBtn.before(scrollTopBtn);
+  else if (scrollTopBtn.parentNode !== document.body) document.body.append(scrollTopBtn);
   const title = document.getElementById("headerTitle");
   const subtitle = document.getElementById("headerSubtitle");
   manageMode = false;
@@ -2360,7 +2382,6 @@ async function selectCategory(cat) {
   todayInputs = {};
   stockFilter = "all";
   stockSummaryExpanded = false;
-  lowStockDigestExpanded = false;
   lowStockRowDetailExpanded = new Set();
   entryTableExpanded = false;
   selectedItemIdsForDelete.clear();
@@ -2783,13 +2804,11 @@ function collectNoteValues() {
 // 录入表默认显示前 ITEM_LIST_PAGE_SIZE 个，库存概览先显示 6 个,底部一个"展开全部"提示点了才露出剩下的;
 // 配一个搜索框,打字实时列出匹配的物品名,点一个就跳过去——如果当前是收起
 // 状态,先自动展开再滚动定位,不然目标节点根本不在 DOM 里,querySelector 找
-// 不到。两个列表(磁贴/表格行)各自独立一份展开状态和渲染函数,搜索框的
+// 不到。两个列表(库存/录入表格行)各自独立一份展开状态和渲染函数,搜索框的
 // 输入/下拉/防抖交互靠 setupItemSearch 统一处理,只是"跳转到哪、怎么展开"
 // 这一部分通过参数区分。
 const ITEM_LIST_PAGE_SIZE = 20;
 let stockSummaryExpanded = false;
-let lowStockDigestExpanded = false;
-const LOW_STOCK_DIGEST_PAGE_SIZE = 2;
 let entryTableExpanded = false;
 
 function setupItemSearch(inputEl, dropdownEl, onJump) {
@@ -3151,12 +3170,6 @@ async function loadItemsAndStock() {
   }
 }
 
-// 磁贴上只标"缺货"/"库存偏低",不带具体天数(天数只在下面的清单里给,
-// 磁贴要一眼扫过去,数字反而干扰)。
-function lowStockTileLabel(lowStock) {
-  return lowStock.status === "out" ? "缺货" : "库存偏低";
-}
-
 // 把消耗速度算法给出的精确天数(比如 1.4)换成半天为单位的口语化说法——
 // 精确到小数点后一位对使用者没有意义,反而显得像是在装精确;半天粒度更
 // 符合日常"还能撑多久"的直觉判断。0.35 天以下单独给"不到半天"(马上就要
@@ -3174,12 +3187,6 @@ function formatDaysRemaining(days) {
   return isExact ? label : label + "左右";
 }
 
-function lowStockLabel(lowStock) {
-  if (lowStock.status === "out") return "缺货";
-  if (lowStock.reason === "rate") return `库存偏低 · 预计可维持${formatDaysRemaining(lowStock.daysRemaining)}`;
-  return "库存偏低";
-}
-
 // 每一行"库存偏低"物品自己的计算依据(缺货是 0 库存,不需要解释,不生成这个)。
 // 用的是这个物品自己的真实数字,不是泛泛讲算法。
 function lowStockDetailText(it) {
@@ -3195,154 +3202,151 @@ function lowStockDetailText(it) {
 
 let lowStockRowDetailExpanded = new Set();
 
-// "目前总库存"标题下面的缺货/偏低清单——物品一多,光靠磁贴颜色要一个个找太慢,
-// 这里先给一份紧凑名单,点一行直接跳去下面对应的磁贴(复用 jumpToStockTile),
-// 不用跳新页面/新分类。清单本身超过 LOW_STOCK_DIGEST_PAGE_SIZE 项时折叠,
-// 跟磁贴网格自己的"展开全部"是两个独立的展开状态,互不影响。
-function renderLowStockDigest() {
-  const wrap = document.getElementById("lowStockDigest");
-  const flagged = items.filter(it => it.lowStock).sort((a, b) => {
-    if (a.lowStock.status !== b.lowStock.status) return a.lowStock.status === "out" ? -1 : 1;
-    const da = a.lowStock.daysRemaining !== undefined ? a.lowStock.daysRemaining : Infinity;
-    const db = b.lowStock.daysRemaining !== undefined ? b.lowStock.daysRemaining : Infinity;
-    return da - db;
-  });
-  if (flagged.length === 0) {
-    wrap.style.display = "none";
-    wrap.innerHTML = "";
-    return;
-  }
-  wrap.style.display = "block";
-  const visible = lowStockDigestExpanded ? flagged : flagged.slice(0, LOW_STOCK_DIGEST_PAGE_SIZE);
-  const rowsHtml = visible.map(it => {
-    const detailOpen = lowStockRowDetailExpanded.has(String(it.id));
-    const detailToggle = it.lowStock.status === "low"
-      ? `<button class="low-stock-detail-toggle" aria-expanded="${detailOpen}" data-detail-toggle="${escaped(it.id)}">${detailOpen ? "收起" : "详情"}</button>`
-      : "";
-    const detailBody = (it.lowStock.status === "low" && detailOpen)
-      ? `<div class="low-stock-detail-body">${escaped(lowStockDetailText(it))}</div>` : "";
-    return `
-    <div class="low-stock-digest-row" data-stock="${stockState(it)}" data-item-id="${escaped(it.id)}">
-      <span class="low-stock-dot low-stock-dot-${it.lowStock.status}"></span>
-      <span class="low-stock-digest-name">${escaped(it.name)}</span>
-      <span class="low-stock-digest-detail">${lowStockLabel(it.lowStock)}</span>
-      ${detailToggle}
-      ${detailBody}
-    </div>
-  `;
-  }).join("");
-  const toggleHtml = flagged.length > LOW_STOCK_DIGEST_PAGE_SIZE
-    ? `<div class="low-stock-digest-toggle" id="lowStockDigestToggle">${lowStockDigestExpanded ? "收起" : `展开全部(还有 ${flagged.length - LOW_STOCK_DIGEST_PAGE_SIZE} 项)`}</div>`
-    : "";
-  wrap.innerHTML = `
-    <div class="low-stock-digest-title">缺货/库存偏低(${flagged.length})</div>
-    ${rowsHtml}${toggleHtml}
-  `;
-  wrap.querySelectorAll(".low-stock-digest-row").forEach(row => {
-    row.addEventListener("click", () => jumpToStockTile(row.dataset.itemId));
-  });
-  wrap.querySelectorAll("[data-detail-toggle]").forEach(el => {
-    el.addEventListener("click", (e) => {
-      e.stopPropagation(); // 别触发外层行的 jumpToStockTile
-      const id = el.dataset.detailToggle;
-      if (lowStockRowDetailExpanded.has(id)) lowStockRowDetailExpanded.delete(id);
-      else lowStockRowDetailExpanded.add(id);
-      renderLowStockDigest();
-      wrap.querySelector(`[data-detail-toggle="${CSS.escape(id)}"]`)?.focus({preventScroll:true});
-    });
-  });
-  const toggleEl = document.getElementById("lowStockDigestToggle");
-  if (toggleEl) toggleEl.addEventListener("click", () => { lowStockDigestExpanded = !lowStockDigestExpanded; renderLowStockDigest(); });
-}
-
 let stockFilter = "all";
-const stockLabels = {all:"全部",out:"缺货",low:"偏低",ok:"正常",unknown:"未记录"};
+const stockLabels = {out:"缺货", low:"偏低", ok:"正常", unknown:"未记录"};
+const stockColors = {out:"#ff919b", low:"#ffcc74", ok:"#70dac6", unknown:"#9eacd5"};
 function stockState(it) {
   if (it.lowStock) return it.lowStock.status;
   return latestStockCheck[it.id] == null ? "unknown" : "ok";
 }
-function renderStockFilters() {
-  const counts = {all:items.length,out:0,low:0,ok:0,unknown:0};
-  for (const it of items) counts[stockState(it)]++;
-  if (!counts[stockFilter]) stockFilter = "all";
-  byId("stockFilters").innerHTML = Object.entries(stockLabels).map(([key,label]) =>
-    `<button type="button" data-stock="${key}" aria-pressed="${key===stockFilter}" ${counts[key] ? "" : "disabled"}><span>${label}</span><b>${counts[key]}</b></button>`).join("");
+
+// 汇总与筛选只读取当前快照，绝不按前端输入重算预警。
+function stockGroups() {
+  const groups = {out:[], low:[], ok:[], unknown:[]};
+  for (const it of items) groups[stockState(it)].push(it);
+  const days = it => it.lowStock.daysRemaining ?? Infinity;
+  groups.low.sort((a,b) => days(a) - days(b));
+  groups.attention = [...groups.out, ...groups.low];
+  groups.all = [...groups.attention, ...groups.unknown, ...groups.ok];
+  return groups;
+}
+
+function renderStockFilters(groups) {
+  const total = groups.all.length;
+  const active = Object.keys(stockLabels).filter(key => groups[key].length);
+  let start = 0;
+  const arcs = active.map(key => {
+    const size = groups[key].length * 100 / total;
+    const gap = active.length === 1 ? 0 : Math.min(1.15, size / 5);
+    const arc = `<circle cx="50" cy="50" r="44" pathLength="100" stroke="${stockColors[key]}"
+      stroke-dasharray="${size-gap} ${100-size+gap}" stroke-dashoffset="${-start}"/>`;
+    start += size;
+    return arc;
+  }).join("");
+  const attrs = key => `type="button" data-stock="${key}" aria-pressed="${stockFilter===key}" ${groups[key].length ? "" : "disabled"}`;
+  const action = stockFilter==="attention" ? "查看全部" : "查看缺货和偏低";
+  byId("stockFilters").innerHTML = `
+    <div class="stock-overview">
+      <button class="stock-attention" ${attrs("attention")}>
+        <span>需要关注</span><b>${groups.attention.length}</b>
+        <small>${groups.attention.length ? action : "暂无缺货或偏低"}</small>
+      </button>
+      <button class="stock-ring" ${attrs("all")}>
+        <svg viewBox="0 0 100 100" aria-hidden="true" fill="none" stroke-width="9">${arcs}</svg>
+        <b>${total}</b><small>全部</small>
+      </button>
+    </div>
+    <div class="stock-legend">${Object.entries(stockLabels).map(([key,label]) =>
+      `<button ${attrs(key)}><span>${label}</span><b>${groups[key].length}</b></button>`).join("")}
+    </div>`;
 }
 byId("stockFilters").addEventListener("click", e => {
   const key = e.target.closest("button")?.dataset.stock;
-  if (!key || key === stockFilter) return;
-  stockFilter = key;
+  if (!key) return;
+  stockFilter = key === stockFilter ? "all" : key;
   stockSummaryExpanded = false;
   renderStockSummary();
   byId("stockFilters").querySelector('[aria-pressed=true]').focus({preventScroll:true});
 });
-function renderStockSummary() {
-  byId("stockFilters").hidden = !stockFieldId;
-  byId("stockEditHint").hidden = true;
-  const card = document.getElementById("stockSummaryCard");
-  const el = document.getElementById("stockSummary");
-  const searchWrap = document.getElementById("stockSummarySearch");
-  const digestWrap = document.getElementById("lowStockDigest");
-  if (items.length === 0) {
-    card.style.display = "none";
-    searchWrap.style.display = "none";
-    digestWrap.style.display = "none";
-    return;
+
+function stockLine(it,canEdit) {
+  const state = stockState(it), val = latestStockCheck[it.id];
+  const row = document.createElement("div");
+  row.className = "stock-line";
+  const tile = document.createElement(canEdit ? "button" : "div");
+  tile.dataset.stock = state;
+  tile.className = "stock-tile stock-tile-" + state;
+  tile.dataset.itemId = it.id;
+  if (val == null && canEdit) tile.title = "点击设置";
+  tile.innerHTML = `
+    <span class="stock-tile-name">${escaped(it.name)}</span>
+    <span class="stock-tile-status">${stockLabels[state]}</span>
+    <span class="stock-tile-value">${val == null ? "—" : escaped(val)}<span class="unit">${escaped(it.unit)}</span></span>`;
+  if (canEdit) tile.onclick = () => editStockFor(it);
+  row.append(tile);
+  if (state === "low") {
+    const id = String(it.id);
+    const detail = document.createElement("div");
+    detail.className = "low-stock-detail-body";
+    detail.textContent = lowStockDetailText(it);
+    const reason = document.createElement("div");
+    reason.className = "stock-reason";
+    const summary = document.createElement("span");
+    summary.textContent = it.lowStock.reason === "rate" ?
+      "预计可维持" + formatDaysRemaining(it.lowStock.daysRemaining) : "低于起始库存的 20%";
+    const toggle = document.createElement("button");
+    toggle.className = "low-stock-detail-toggle";
+    toggle.dataset.detailToggle = id;
+    function expand(open) {
+      detail.hidden = !open;
+      toggle.setAttribute("aria-expanded",String(open));
+      toggle.textContent = open ? "收起" : "详情";
+    }
+    expand(lowStockRowDetailExpanded.has(id));
+    toggle.onclick = () => {
+      if (detail.hidden) lowStockRowDetailExpanded.add(id);
+      else lowStockRowDetailExpanded.delete(id);
+      expand(detail.hidden);
+    };
+    reason.append(summary,toggle);
+    row.append(reason,detail);
   }
+  return row;
+}
+
+function renderStockSummary() {
+  const card = byId("stockSummaryCard"), el = byId("stockSummary");
+  const valid = !!stockFieldId && items.length > 0;
+  const canEdit = isShiftLeaderUp();
+  card.style.display = items.length ? "block" : "none";
+  byId("stockFilters").hidden = !valid;
+  byId("returnToEntry").hidden = !valid;
+  byId("stockEditHint").hidden = !valid || !canEdit;
+  byId("stockSummarySearch").style.display = valid ? "block" : "none";
+  el.replaceChildren();
+  if (!items.length) return;
   if (!stockFieldId) {
-    card.style.display = "block";
-    searchWrap.style.display = "none";
-    digestWrap.style.display = "none";
-    el.className = "";
     el.innerHTML = `<div class="empty">这个分类还没有设置"库存盘点"字段,点"管理字段"添加一个才能开始自动算库存/消耗</div>`;
     return;
   }
-  card.style.display = "block";
-  searchWrap.style.display = "block";
-  renderStockFilters();
-  if (stockFilter === "all") renderLowStockDigest();
-  else digestWrap.style.display = "none";
-  el.className = "stock-grid";
-  el.innerHTML = "";
-  const canEdit = isShiftLeaderUp();
-  const shelfSize = stockFilter === "all" ? 6 : ITEM_LIST_PAGE_SIZE;
-  const filtered = stockFilter === "all" ? items : items.filter(it => stockState(it) === stockFilter);
-  const visibleItems = stockSummaryExpanded ? filtered : filtered.slice(0, shelfSize);
-  byId("stockEditHint").hidden = !canEdit;
-  visibleItems.forEach(it => {
-    const val = latestStockCheck[it.id];
-    const tile = document.createElement(canEdit ? "button" : "div");
-    tile.dataset.stock = stockState(it);
-    tile.className = "stock-tile stock-tile-" + tile.dataset.stock;
-    tile.dataset.itemId = it.id;
-    const hint = val == null && canEdit ? "点击设置" : "";
-    const statusLabel = it.lowStock ? lowStockTileLabel(it.lowStock) : stockLabels[stockState(it)];
-    if (hint) tile.title = hint;
-    tile.innerHTML = `
-      <div class="stock-tile-name">${escaped(it.name)}</div>
-      <div class="stock-tile-value">${val != null ? escaped(val) : "—"}<span class="unit">${escaped(it.unit)}</span></div>
-      ${statusLabel ? `<div class="stock-tile-status">${statusLabel}</div>` : ""}
-    `;
-    // 直接改总库存要求班长及以上——员工正常录入当天盘点(走"今天的记录"表格)
-    // 照样会自动把新数值推进总库存,只是不能像这样绕开正常流程直接改这个数字。
-    if (canEdit) tile.addEventListener("click", () => editStockFor(it));
-    el.appendChild(tile);
-  });
-  if (filtered.length > shelfSize) {
-    const moreTile = document.createElement("button");
-    moreTile.className = "stock-tile stock-tile-more";
-    if (stockSummaryExpanded) {
-      moreTile.innerHTML = `<div class="stock-tile-hint">收起</div>`;
-      moreTile.addEventListener("click", () => { stockSummaryExpanded = false; renderStockSummary(); });
-    } else {
-      moreTile.innerHTML = `<div class="stock-tile-hint">展开全部(还有 ${filtered.length - shelfSize} 项)</div>`;
-      moreTile.addEventListener("click", () => { stockSummaryExpanded = true; renderStockSummary(); });
-    }
-    el.appendChild(moreTile);
+  const groups = stockGroups();
+  if (!groups[stockFilter]?.length) stockFilter = "all";
+  renderStockFilters(groups);
+  const filtered = groups[stockFilter];
+  const pageSize = stockFilter === "all" ? 6 : ITEM_LIST_PAGE_SIZE;
+  const visible = stockSummaryExpanded ? filtered : filtered.slice(0,pageSize);
+  el.append(...visible.map(it => stockLine(it,canEdit)));
+  if (filtered.length > pageSize) {
+    const more = document.createElement("button");
+    more.className = "stock-tile stock-tile-more";
+    more.textContent = stockSummaryExpanded ? "收起" : `展开全部(还有 ${filtered.length-pageSize} 项)`;
+    more.onclick = () => {
+      stockSummaryExpanded = !stockSummaryExpanded;
+      renderStockSummary();
+      if (!stockSummaryExpanded) byId("stockFilters").scrollIntoView({block:"start"});
+    };
+    el.append(more);
   }
 }
 
-// 点"目前总库存"里的某个物品(仅管理员),直接改 total_stock 这个数字——
+byId("returnToEntry").onclick = () => {
+  const entry = byId("todayEntryCard");
+  entry.classList.remove("card-collapsed");
+  entry.querySelector(".card-toggle-chevron").setAttribute("aria-expanded","true");
+  entry.scrollIntoView({block:"start"});
+};
+
+// 点"目前总库存"里的某个物品(班长及以上),直接改 total_stock 这个数字——
 // 复用编辑记录的同一套面板,但保存时走 setTotalStock,不是 saveLogEntries:
 // 这是"纠正现在库存应该是多少",不是"补一条新的消耗记录",所以不产生日志行、
 // 不算消耗。跟"编辑历史记录"(openEditEntry)共用同一个保存按钮,靠
@@ -5084,6 +5088,12 @@ function makeCollapsible(cardEl, { defaultOpen = true } = {}) {
 // 查不到的原样显示：门店、分类、物品和单位是大家自己填的，不翻译。
 // 加新文案时，在 EN 里补一行「中文|English」，{} 是会变的部分。
 const EN = `
+需要关注|Needs attention
+查看缺货和偏低|View out of stock and low
+查看全部|Show all
+暂无缺货或偏低|No low or out-of-stock items
+低于起始库存的 20%|Below 20% of starting stock
+预计可维持{}|Estimated {} left
 盘点提醒|Count reminders
 设置|Settings
 每天检查这个分类|Check this category daily
@@ -5719,7 +5729,7 @@ const i18n = (() => {
     if (hasZh(zh)) { all[name] = { zh, out }; seen.set(owner, all); }
     if (out !== now) write(out);
   }
-  const names = "#countCat option, .tile-avatar, .tile-name, .stock-tile-name, .low-stock-digest-name, .entry-item-name"; // 大家自己起的名字
+  const names = "#countCat option, .tile-avatar, .tile-name, .stock-tile-name, .entry-item-name"; // 大家自己起的名字
   function visit(node) {
     if (node.nodeType === 3 && node.parentElement?.closest(names)) return;
     if (node.nodeType === 3) return swap(node, "text", node.data, v => { node.data = v; });
