@@ -1,5 +1,6 @@
-const CACHE_NAME = "kucun-guanjia-v17";
-const ASSETS = ["./index.html", "./config.js", "./manifest.json", "./icon-192.png", "./icon-512.png"];
+const CACHE_NAME = "kucun-guanjia-v18";
+const ASSETS = ["./index.html", "./config.js", "./manifest.json", "./icon-192.png", "./icon-512.png",
+  "./logo.svg"];
 self.addEventListener("install", event => event.waitUntil((async () => {
   const cache = await caches.open(CACHE_NAME);
   await cache.addAll(ASSETS.map(path => new Request(new URL(path, self.location.href), { cache: "reload" })));

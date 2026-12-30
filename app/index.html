@@ -2,574 +2,269 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>库存管家</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#1A1230">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f0e9fa">
 <script src="config.js"></script>
 
 <style>
   :root {
-    --bg-deep: #FFFFFF;
-    --bg-mid: #F1E7FA;
-    --bg-light: #E4D3F5;
-    --gold: #7754AE;
-    --gold-light: #9A76CC;
-    --gold-dark: #6641A0;
-    --on-accent: #FFFFFF;
-    --paper: #FFFFFF;
-    --paper-dim: #F0E7F7;
-    --ink: #241C35;
-    --ink-dim: #6E6580;
-    --danger: #B6543C;
-    --warn: #C08A2E;
-    --ok: #3E8368;
-    --radius: 18px;
+    --purple: #6641a0;
+    --purple-soft: #f4f0fa;
+    --purple-line: #cbbbe3;
+    --wall: #f0e9fa;
+    --line: #e6e2ec;
+    --field: #8f879c;
+    --ink: #1f1830;
+    --ink-dim: #645c73;
+    --paper: #fff;
+    --danger: #a93a22;
+    --warn: #8a5a00;
+    --ok: #2c6e54;
+    --radius: 10px;
+    /* 下面几个是旧名字，页面里还有地方在用 */
+    --gold: var(--purple); --gold-dark: var(--purple); --paper-dim: var(--purple-soft);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-variant-numeric: tabular-nums;
   }
+  html { scroll-padding-top: calc(76px + env(safe-area-inset-top, 0px)); }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body {
-    margin: 0;
-    background: var(--bg-deep);
-    background-image: linear-gradient(165deg, var(--bg-mid) 0%, var(--bg-deep) 45%, var(--bg-light) 100%);
-    background-attachment: fixed;
-    color: var(--ink);
-    min-height: 100vh;
-    /* viewport-fit=cover 让页面铺到刘海/圆角/Home 指示条底下,不加这个手机上
-       返回/退出按钮会紧贴屏幕边缘、很难点到——env() 在非全面屏设备上是 0,
-       不影响桌面浏览器。 */
-    padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px));
+  body { margin: 0; background: #fff; color: var(--ink); font-size: 15px; line-height: 1.45; min-height: 100svh; padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px)); }
+  button, input, select { font: inherit; color: inherit; }
+  button { border: 0; padding: 0; background: none; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; }
+  input:not([type=checkbox]):not([type=file]), select {
+    width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--field); border-radius: var(--radius); background-color: #fff;
+    font-size: 16px; /* 小于 16px 时 iPhone 点输入框会自动放大页面 */
   }
-  header {
-    background: linear-gradient(135deg, var(--gold-light), var(--gold-dark));
-    padding: calc(28px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px)) 20px calc(20px + env(safe-area-inset-left, 0px));
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    row-gap: 10px;
-    column-gap: 14px;
+  input::placeholder { color: #7a7288; }
+  input[type=checkbox] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--purple); }
+  select {
+    padding-right: 32px; appearance: none; -webkit-appearance: none; cursor: pointer;
+    background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%236641A0' stroke-width='2'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 8px center / 20px;
   }
-  /* header-main(返回+图标+标题)和 header-actions(账号/管理/退出)分组,
-     这样窄屏下可以整组一起换行,而不是标题被硬挤压、文字视觉溢出到按钮上面
-     (旧版本这里没分组,手机上店名长一点比如"MollyTea Palo Alto"就会跟"账号"/
-     "退出"按钮重叠)。 */
-  header .header-main {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    flex: 1;
-    min-width: 0;
-  }
-  header .header-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
-  }
-  header #backBtn {
-    color: var(--on-accent);
-    font-size: 20px;
-    padding: 4px 8px 4px 0;
-    flex-shrink: 0;
-  }
-  header .header-titles { flex: 1; min-width: 0; }
-  header #manageBtn, header #accountsBtn, header #logoutBtn {
-    color: var(--on-accent);
-    background: rgba(255,255,255,0.16);
-    border-radius: 20px;
-    padding: 8px 14px;
-    font-size: 13px;
-    flex-shrink: 0;
-    white-space: nowrap;
-  }
-  header .mark {
-    width: 44px; height: 44px; border-radius: 12px;
-    overflow: hidden;
-    flex-shrink: 0;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.25);
-  }
-  header .mark img { width: 100%; height: 100%; display: block; object-fit: cover; }
-  header h1 {
-    color: var(--on-accent);
-    font-size: 20px;
-    margin: 0;
-    letter-spacing: 0.3px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  header p {
-    color: rgba(255,255,255,0.75);
-    margin: 2px 0 0;
-    font-size: 13px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  /* 窄屏(手机):标题整行独占,按钮组换到第二行靠右——避免店名长的时候
-     跟"账号/管理/退出"按钮挤在同一行导致重叠或被截断看不清。 */
-  @media (max-width: 480px) {
-    header .header-main { flex-basis: 100%; }
-    header .header-actions { margin-left: auto; }
-  }
-  main {
-    max-width: 560px;
-    margin: 0 auto;
-    padding: 0 16px;
-  }
-  .card {
-    background: var(--paper);
-    border: 1px solid rgba(119,84,174,0.08);
-    border-radius: var(--radius);
-    padding: 20px;
-    margin-bottom: 16px;
-    box-shadow: 0 10px 30px rgba(119,84,174,0.12);
-  }
-  .card h2 {
-    font-size: 15px;
-    margin: 0 0 14px;
-    color: var(--ink);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .card h2 .hint { font-size: 12px; color: var(--ink-dim); font-weight: 400; }
-  .hint { font-size: 12px; color: var(--ink-dim); }
 
-  /* 可折叠卡片(手机上点标题收起/展开,内容多的分类比如"全部记录"/"消耗汇总"/
-     "物品设置"默认收起,减少一进分类页就要滚很长)——makeCollapsible() 在启动
-     时给 h2 加这个 chevron、绑点击事件,不改变卡片原有的内部逻辑/id。 */
-  .card-toggle-chevron { margin-left: auto; padding-left: 8px; transition: transform 0.2s; flex-shrink: 0; color: var(--gold-dark); }
+  header {
+    position: sticky; top: 0; z-index: 25; background: #fff; border-bottom: 1px solid var(--line);
+    padding: calc(8px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 8px calc(16px + env(safe-area-inset-left, 0px));
+    display: flex; align-items: center; gap: 12px; min-height: 60px;
+  }
+  header .header-main { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+  header .header-actions { display: flex; flex-shrink: 0; gap: 18px; }
+  header .header-titles { flex: 1; min-width: 0; }
+  header h1, header p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header h1 { font-size: 17px; line-height: 1.3; }
+  header p { color: var(--ink-dim); font-size: 13px; }
+  header .mark { flex: none; width: 32px; }
+  header .mark img { display: block; width: 100%; }
+  header #backBtn { flex: none; width: 44px; height: 44px; margin: 0 -8px 0 -12px; color: var(--purple); }
+  header #backBtn svg { display: block; margin: auto; }
+  /* 往里走一层后，左上角是返回，不再放图标 */
+  header:has(#backBtn[style*="inline-block"]) .mark { display: none; }
+  header .header-actions button { height: 44px; color: var(--purple); font-size: 14px; font-weight: 550; white-space: nowrap; }
+  header #logoutBtn { color: var(--ink-dim); font-weight: 400; }
+
+  main { max-width: 600px; margin: 0 auto; padding: 0 16px; }
+  .card { padding: 24px 0; border-bottom: 1px solid var(--line); }
+  .card h2 { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 14px; font-size: 18px; line-height: 1.35; }
+  .hint, .card h2 .hint { color: var(--ink-dim); font-size: 13px; font-weight: 400; }
+  .card-toggle-chevron { flex: none; margin-left: auto; color: var(--purple); font-size: 14px; transition: transform .2s; }
   .card.card-collapsed .card-toggle-chevron { transform: rotate(-90deg); }
   .card.card-collapsible > h2 { cursor: pointer; user-select: none; }
   .card.card-collapsed > *:not(h2) { display: none !important; }
+  .card.card-collapsed > h2 { margin: 0; }
 
-  /* 窄屏(手机):.detail-col 不参与布局,里面的卡片直接拼回 #view-detail
-     原来从上到下一条线的顺序,视觉上跟没分组之前完全一样。 */
+  /* 手机：两栏拼成一条线，每天要做的“今天的记录”排第一，很少动的设置排最后 */
   .detail-col { display: contents; }
-
-  /* 宽屏(网页版)横向布局——分类详情页的卡片分成左右两栏,每栏内部卡片
-     独立上下排列,互不影响高度(不是 CSS columns 那种"自动分配、内容一变
-     高度就整体重新分布"的排法,不会出现改右边卡片导致左边卡片跳到右边、
-     或者两栏卡片顺序跟着乱跳的问题——每张卡片固定在自己那一栏里)。 */
+  #view-detail[style*="display: block"] { display: flex !important; flex-direction: column; }
+  #todayEntryCard, #resultCard { order: -1; }
+  #currencyCard { order: 9; }
   @media (min-width: 900px) {
-    main { max-width: 1100px; }
-    /* showView() 用行内 style="display:block" 控制显示/隐藏(所有 .view
-       共用的逻辑),行内样式优先级比这里的媒体查询规则高。用属性选择器
-       只匹配"当前正显示的那个 display:block"状态再配 !important 覆盖掉它
-       ——不能不带这个属性条件直接对 #view-detail 加 !important,那样会在
-       它该被隐藏(display:none)的时候也被强制掰成 flex,变成一直显示。 */
-    #view-detail[style*="display: block"] { display: flex !important; align-items: flex-start; gap: 16px; }
-    #view-detail > .detail-col { display: block; flex: 1; min-width: 0; }
+    main { max-width: 1080px; padding: 0 24px; }
+    #view-detail[style*="display: block"] { flex-direction: row; align-items: flex-start; gap: 56px; }
+    #view-detail > .detail-col { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+    #view-stores, #view-categories, #view-accounts, #view-account-detail, #view-day-detail, #view-incoming-summary, #editEntryCard { max-width: 640px; margin: 0 auto; }
   }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--paper-dim);
-  }
-  .row:last-child { border-bottom: none; }
-  .row .name { flex: 1; font-size: 15px; }
-  .row .name small { display: block; color: var(--ink-dim); font-size: 12px; margin-top: 2px; }
+  .row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .row .name { flex: 1; min-width: 0; }
+  .row .name small { display: block; margin-top: 2px; color: var(--ink-dim); font-size: 13px; }
 
-  button {
-    font-family: inherit;
-    border: none;
-    cursor: pointer;
-    background: none;
-  }
-  .btn-primary {
-    width: 100%;
-    padding: 14px;
-    border-radius: 12px;
-    background: linear-gradient(135deg, var(--gold-light), var(--gold-dark));
-    color: var(--on-accent);
-    font-weight: 700;
-    font-size: 15px;
-    margin-top: 6px;
-  }
-  .btn-primary:disabled { opacity: 0.5; cursor: default; }
-  .btn-secondary {
-    width: 100%;
-    padding: 12px;
-    border-radius: 12px;
-    background: var(--paper-dim);
-    color: var(--ink);
-    font-weight: 600;
-    font-size: 14px;
-  }
-  .btn-ghost {
-    background: none;
-    color: var(--gold-dark);
-    font-size: 13px;
-    font-weight: 600;
-    padding: 4px 8px;
-    flex-shrink: 0;
-  }
-  .btn-ghost.active { background: rgba(212,168,83,0.18); border-radius: 8px; }
+  #accountDetailGrants > div { flex-wrap: wrap; }
+  #accountDetailGrants select { flex: 1 1 130px; width: auto; min-width: 0; }
+  #accountDetailGrants .row .name { flex: 1 1 90px; }
+  .btn-primary, .btn-secondary { width: 100%; min-height: 48px; padding: 0 16px; border-radius: var(--radius); font-weight: 600; }
+  .btn-primary { margin-top: 16px; background: var(--purple); color: #fff; font-size: 16px; }
+  .btn-primary:disabled { opacity: .55; cursor: default; }
+  .btn-secondary { min-height: 44px; background: var(--purple-soft); color: var(--purple); }
+  .btn-ghost { flex-shrink: 0; min-height: 36px; padding: 0 6px; color: var(--purple); font-size: 14px; font-weight: 550; }
+  .quick-range-row { display: flex; gap: 6px !important; }
+  .quick-range-row .btn-ghost { min-height: 36px; padding: 0 14px; border-radius: 18px; background: var(--purple-soft); }
+  .quick-range-row .btn-ghost.active { background: var(--purple); color: #fff; }
+  /* 物品多时，手指不用划到最底下才能算 */
+  #calcBtn, #saveDirectBtn { position: sticky; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 5; }
 
-  /* 下滑超过一屏才冒出来的"返回顶部"悬浮按钮(JS 按 scrollY 控制显示/隐藏)。
-     放在屏幕最下方正中间——不用每次把鼠标/手指挪到最右边,单手操作也顺手。
-     故意不贴死最底边(留出 70px 左右的间距),减少跟卡片里那些贴底的通栏
-     按钮(比如"计算今日消耗"/"保存记录"/"添加物品")重叠导致误触的概率。
-     平时半透明"虚化",鼠标移上去才完全显化——只有支持真正 hover 的设备
-     (电脑)才有这个若隐若现效果;触屏设备没有 hover,给个折中的常驻
-     透明度,不然手机上永远摸不到实体、也看不清是不是按钮。 */
   #scrollTopBtn {
-    position: fixed;
-    left: 50%;
-    bottom: calc(70px + env(safe-area-inset-bottom, 0px));
-    transform: translateX(-50%);
-    width: 44px; height: 44px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, var(--gold-light), var(--gold-dark));
-    color: var(--on-accent);
-    font-size: 20px;
-    line-height: 44px;
-    text-align: center;
-    padding: 0;
-    box-shadow: 0 6px 18px rgba(102,65,160,0.4);
-    z-index: 30;
-    opacity: 0.32;
-    transition: opacity 0.25s;
-  }
-  #scrollTopBtn:hover { opacity: 1; }
-  @media (hover: none) {
-    #scrollTopBtn { opacity: 0.6; }
+    position: fixed; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 30;
+    width: 44px; height: 44px; padding: 0; border: 1px solid var(--purple-line); border-radius: 50%; background: #fff; color: var(--purple); font-size: 18px; line-height: 42px; text-align: center;
   }
 
-  .summary-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    margin-top: 4px;
-  }
-  .stat {
-    background: var(--paper-dim);
-    border-radius: 12px;
-    padding: 12px 14px;
-  }
-  .stat .label { font-size: 12px; color: var(--ink-dim); }
-  .stat .value { font-size: 20px; font-weight: 700; margin-top: 2px; }
-  .stat .value.cost { color: var(--danger); }
+  .summary-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 16px; border-radius: 14px; background: var(--purple-soft); }
+  .stat .label { color: var(--ink-dim); font-size: 13px; }
+  .stat .value { font-size: 26px; line-height: 1.25; font-weight: 700; }
+  .item-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+  .item-line:last-child { border-bottom: 0; }
+  .item-line .tag { flex-shrink: 0; font-weight: 600; }
+  .item-line .tag.restock { color: var(--danger); }
 
-  .item-line {
-    display: flex;
-    justify-content: space-between;
-    font-size: 14px;
-    padding: 8px 0;
-    border-bottom: 1px dashed var(--paper-dim);
-    gap: 10px;
-  }
-  .item-line:last-child { border-bottom: none; }
-  .item-line .tag {
-    font-size: 12px;
-    padding: 2px 8px;
-    border-radius: 20px;
-    background: rgba(62,131,104,0.12);
-    color: var(--ok);
-    flex-shrink: 0;
-  }
-  .item-line .tag.restock {
-    background: rgba(182,84,60,0.12);
-    color: var(--danger);
-  }
-
-  .config-body { display: none; margin-top: 10px; }
+  .config-body { display: none; }
   .config-body.open { display: block; }
-  .config-body input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1.5px solid var(--paper-dim); font-size: 13px; margin-bottom: 8px; }
-  .config-body label { font-size: 12px; color: var(--ink-dim); display: block; margin-bottom: 4px; }
-
-  /* 下拉框原来完全没样式,跟旁边圆角紫边的 input 长得不一样(浏览器默认样式)。
-     统一成跟 input 一样的圆角/边框/字号,自己画一个金紫色小箭头替代系统箭头。 */
-  select {
-    padding: 10px 30px 10px 12px;
-    border-radius: 10px;
-    border: 1.5px solid var(--paper-dim);
-    font-size: 13px;
-    font-family: inherit;
-    color: var(--ink);
-    background-color: var(--paper);
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%236641A0'%3E%3Cpath d='M5.5 7.5l4.5 5 4.5-5z'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 8px center;
-    background-size: 16px;
-    appearance: none;
-    -webkit-appearance: none;
-    cursor: pointer;
-  }
-  .config-body select { width: 100%; margin-bottom: 8px; }
-  .status-line { font-size: 12px; color: var(--ink-dim); margin-top: 8px; text-align: center; }
+  .config-body input:not([type=checkbox]), .config-body select { margin-bottom: 14px; }
+  .config-body label { display: block; margin-bottom: 4px; color: var(--ink-dim); font-size: 14px; }
+  #addStoreForm, #addCategoryForm { margin-top: 24px; }
+  .status-line { margin-top: 8px; color: var(--ink-dim); font-size: 14px; }
+  .status-line:empty { display: none; }
   .status-line.error { color: var(--danger); }
   .status-line.ok { color: var(--ok); }
+  .fresh { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; margin-bottom: 12px; padding: 4px 6px 4px 12px; border-radius: var(--radius); background: #fff4e0; color: var(--warn); font-size: 14px; }
+  .fresh[hidden] { display: none; }
 
-  .add-item-form { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-  .add-item-form input, .add-item-form select {
-    padding: 9px 10px;
-    border-radius: 10px;
-    border: 1.5px solid var(--paper-dim);
-    font-size: 13px;
-    background: #fff;
-  }
-  .add-item-form input.name { flex: 2; min-width: 90px; }
-  .add-item-form input.unit { flex: 1; min-width: 50px; }
-  .add-item-form input.price { flex: 1; min-width: 60px; }
-  .add-item-form select { flex: 1; min-width: 90px; }
+  .add-item-form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .add-item-form input.name { flex: 2 1 160px; width: auto; }
+  .add-item-form input.unit, .add-item-form input.price, .add-item-form select { flex: 1 1 100px; width: auto; min-width: 0; }
+  .empty { padding: 20px 0; color: var(--ink-dim); font-size: 14px; text-align: center; }
 
-  .empty { text-align: center; color: var(--ink-dim); font-size: 13px; padding: 20px 0; }
+  /* 门店、分类：一行一个，右边直接看到缺货 */
+  .tile { position: relative; display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .tile-avatar { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--purple-soft); color: var(--purple); font-size: 18px; font-weight: 700; }
+  .tile-name { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; }
+  .tile-note { flex: none; color: var(--ink-dim); font-size: 14px; }
+  .tile-note b { font-weight: 600; }
+  .tile-note .out { color: var(--danger); }
+  .tile-note .low { color: var(--warn); }
+  .tile::after { content: ""; flex: none; width: 8px; height: 8px; margin-right: 4px; border: solid var(--purple-line); border-width: 2px 2px 0 0; transform: rotate(45deg); }
+  .tile:has(.tile-del)::after { display: none; }
+  .tile-del { order: 3; width: 44px; height: 44px; color: var(--danger); font-size: 22px; }
 
-  #view-stores, #view-categories {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    min-height: calc(100vh - 140px);
-  }
-  .tile-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 16px;
-  }
-  .tile {
-    position: relative;
-    background: var(--paper-dim);
-    border-radius: 18px;
-    padding: 26px 12px;
-    min-height: 140px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    cursor: pointer;
-  }
-  .tile-avatar {
-    width: 56px; height: 56px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #fff;
-    font-size: 22px;
-    font-weight: 700;
-    flex-shrink: 0;
-  }
-  .tile-name { font-size: 15px; font-weight: 600; color: var(--ink); text-align: center; }
-  .tile-del {
-    position: absolute;
-    top: 8px; right: 8px;
-    background: rgba(255,255,255,0.7);
-    color: var(--danger);
-    font-size: 16px;
-    font-weight: 700;
-    width: 26px; height: 26px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    line-height: 1;
-  }
-
-  .entry-item { padding: 12px 0; border-bottom: 1px solid var(--paper-dim); }
-  .entry-item:last-child { border-bottom: none; }
-  .entry-item-name { font-size: 15px; font-weight: 600; margin-bottom: 8px; }
-  .entry-item-name small { display: block; color: var(--ink-dim); font-size: 12px; font-weight: 400; margin-top: 2px; }
-  .entry-fields {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
-    gap: 8px;
-  }
-  .entry-fields label { font-size: 11px; color: var(--ink-dim); display: flex; flex-direction: column; gap: 4px; }
-  .entry-fields input {
-    padding: 8px;
-    border-radius: 8px;
-    border: 1.5px solid var(--paper-dim);
-    font-size: 13px;
-  }
-
+  .entry-item { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .entry-item:last-child { border-bottom: 0; }
+  .entry-item-name { margin-bottom: 8px; font-size: 16px; font-weight: 600; }
+  .entry-item-name small { display: block; margin-top: 2px; color: var(--ink-dim); font-size: 13px; font-weight: 400; }
+  .entry-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 12px; }
+  .entry-fields label { display: flex; flex-direction: column; gap: 4px; color: var(--ink-dim); font-size: 14px; }
   .history-row { cursor: pointer; }
-  .history-row .edited-at { font-size: 11px; color: var(--ink-dim); }
+  .history-row .edited-at { color: var(--ink-dim); font-size: 13px; }
 
-  .entry-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  .entry-table th, .entry-table td {
-    padding: 8px 6px;
-    border-bottom: 1px solid var(--paper-dim);
-    text-align: left;
-    white-space: nowrap;
-  }
-  .entry-table th { color: var(--ink-dim); font-weight: 600; font-size: 11px; }
-  .entry-table td.item-name-cell {
-    font-weight: 600;
-    position: sticky;
-    left: 0;
-    background: var(--paper);
-  }
-  .entry-table td.item-name-cell small { display: block; color: var(--ink-dim); font-size: 11px; font-weight: 400; }
-  .entry-table input {
-    width: 100%;
-    min-width: 72px;
-    padding: 6px;
-    border-radius: 6px;
-    border: 1.5px solid var(--paper-dim);
-    font-size: 13px;
-  }
+  .entry-table { width: 100%; border-collapse: collapse; }
+  .entry-table th, .entry-table td { padding: 8px 0 8px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+  .entry-table th { color: var(--ink-dim); font-size: 13px; font-weight: 500; white-space: nowrap; }
+  .entry-table th:first-child, .entry-table td.item-name-cell { position: sticky; left: 0; z-index: 1; min-width: 104px; padding-left: 0; background: #fff; }
+  .entry-table td.item-name-cell { font-weight: 600; }
+  .entry-table td.item-name-cell small { display: block; color: var(--ink-dim); font-size: 13px; font-weight: 400; }
+  .entry-table input:not([type=checkbox]):not([type=file]) { min-width: 84px; text-align: center; font-weight: 600; }
 
-  .field-row-actions { display: flex; gap: 2px; flex-shrink: 0; }
-  .field-row-actions button { font-size: 15px; padding: 4px 7px; color: var(--ink-dim); }
-  .field-row-actions button:disabled { opacity: 0.25; cursor: default; }
+  .field-row-actions { display: flex; flex-shrink: 0; }
+  .field-row-actions button { min-width: 40px; height: 44px; color: var(--ink-dim); }
+  .field-row-actions button:disabled { opacity: .3; cursor: default; }
 
-  .stock-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-    gap: 10px;
-  }
-  .stock-tile {
-    background: var(--paper-dim);
-    border-radius: 12px;
-    padding: 14px 10px;
-    text-align: center;
-    cursor: pointer;
-  }
-  .stock-tile-name { font-size: 12px; color: var(--ink-dim); margin-bottom: 6px; }
-  .stock-tile-value { font-size: 20px; font-weight: 700; color: var(--ink); }
-  .stock-tile-value .unit { font-size: 11px; font-weight: 400; color: var(--ink-dim); margin-left: 3px; }
-  .stock-tile-hint { font-size: 10px; color: var(--gold-dark); margin-top: 6px; }
-  .stock-tile-more { display: flex; align-items: center; justify-content: center; }
-  .stock-tile-more .stock-tile-hint { color: var(--ink-dim); font-weight: 600; }
-  /* 低库存预警(见后端 log.js computeLowStockStatuses)——磁贴数量数字+状态
-     文字变色(不改磁贴底色,统一维持淡紫色),不做分类页角标/独立预警页;
-     但物品多的时候光靠数字变色要一个个找太慢,
-     "目前总库存"标题下面加一条紧凑的缺货/偏低清单(见 #lowStockDigest),
-     点一行直接跳去下面对应的磁贴(复用已有的 jumpToStockTile),不用跳新页面。
-     缺货/偏低这行状态文字单独一行,不跟"点击修改"这类操作提示挤在同一行。 */
-  .stock-tile-status { font-size: 12px; font-weight: 700; margin-top: 6px; }
-  /* 磁贴底色统一维持原来的淡紫色(--paper-dim),不额外换背景——只有数量
-     数字和状态文字变色,Kevin 明确要求过。充足(算出来确实没问题,不是"没
-     数据")用绿色,缺货预警的黄/红同理只改这两处。 */
-  .stock-tile-ok .stock-tile-value { color: var(--ok); }
-  .stock-tile-low .stock-tile-value { color: var(--warn); }
-  .stock-tile-low .stock-tile-status { color: var(--warn); }
-  .stock-tile-out .stock-tile-value { color: var(--danger); }
-  .stock-tile-out .stock-tile-status { color: var(--danger); }
+  .stock-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
+  .stock-tile { padding: 12px 8px; border-radius: var(--radius); background: var(--purple-soft); text-align: center; cursor: pointer; }
+  .stock-tile-name { color: var(--ink-dim); font-size: 13px; }
+  .stock-tile-value { font-size: 22px; line-height: 1.35; font-weight: 700; }
+  .stock-tile-value .unit { margin-left: 2px; color: var(--ink-dim); font-size: 13px; font-weight: 400; }
+  .stock-tile-hint { color: var(--ink-dim); font-size: 13px; }
+  .stock-tile-more { display: grid; place-items: center; }
+  .stock-tile-more .stock-tile-hint { color: var(--purple); font-weight: 600; }
+  .stock-tile-status { font-size: 13px; font-weight: 600; }
+  .stock-tile-low .stock-tile-value, .stock-tile-low .stock-tile-status { color: var(--warn); }
+  .stock-tile-out .stock-tile-value, .stock-tile-out .stock-tile-status { color: var(--danger); }
 
-  .low-stock-digest {
-    background: var(--paper-dim);
-    border-radius: 12px;
-    padding: 10px 12px;
-    margin-bottom: 12px;
-  }
-  .low-stock-digest-title {
-    font-size: 11px; font-weight: 700; color: var(--ink-dim);
-    text-transform: uppercase; letter-spacing: 0.03em;
-    margin-bottom: 4px;
-  }
-  .low-stock-digest-row {
-    display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
-    padding: 7px 4px; border-radius: 8px; cursor: pointer;
-  }
-  .low-stock-digest-row:hover { background: rgba(36,28,53,0.05); }
-  /* 每行"库存偏低"物品自己的算法依据——缺货不用解释(0 库存不需要算),
-     只有偏低的行才有这个小字,点开才展开这一条具体的计算依据,平时收着。 */
-  .low-stock-detail-toggle {
-    font-size: 10px; font-weight: 600; color: var(--gold-dark); cursor: pointer;
-  }
-  .low-stock-detail-body {
-    flex-basis: 100%; font-size: 11.5px; line-height: 1.5; color: var(--ink-dim);
-    background: var(--paper); border-radius: 8px; padding: 6px 9px; margin-top: 2px;
-    cursor: default;
-  }
-  .low-stock-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; align-self: center; }
+  .low-stock-digest-title { color: var(--ink-dim); font-size: 13px; }
+  .low-stock-digest-row { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; min-height: 40px; cursor: pointer; }
+  #lowStockDigest { margin-bottom: 12px; }
+  .low-stock-detail-toggle, .low-stock-digest-toggle { padding: 8px 0; color: var(--purple); font-size: 14px; font-weight: 550; cursor: pointer; }
+  .low-stock-detail-body { flex-basis: 100%; margin-bottom: 8px; padding: 10px 12px; border-radius: var(--radius); background: var(--purple-soft); color: var(--ink-dim); font-size: 13px; line-height: 1.55; cursor: default; }
+  .low-stock-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
   .low-stock-dot-out { background: var(--danger); }
-  .low-stock-dot-low { background: var(--warn); }
-  .low-stock-digest-name { font-size: 13px; color: var(--ink); flex-shrink: 0; }
-  .low-stock-digest-detail { font-size: 12px; color: var(--ink-dim); }
-  .low-stock-digest-toggle {
-    font-size: 11px; color: var(--gold-dark); font-weight: 600;
-    padding: 6px 4px 2px; cursor: pointer;
-  }
+  .low-stock-dot-low { background: #d99a1c; }
+  .low-stock-digest-name { font-weight: 600; }
+  .low-stock-digest-detail { color: var(--ink-dim); font-size: 14px; }
 
   .item-search { position: relative; margin-bottom: 12px; }
-  .item-search input {
-    width: 100%; padding: 10px 12px; border-radius: 10px;
-    border: 1.5px solid var(--paper-dim); font-size: 13px;
-  }
-  .item-search-dropdown {
-    position: absolute; left: 0; right: 0; top: calc(100% + 4px);
-    background: var(--paper); border: 1.5px solid var(--paper-dim);
-    border-radius: 10px; box-shadow: 0 10px 24px rgba(0,0,0,0.18);
-    max-height: 240px; overflow-y: auto; z-index: 20; display: none;
-  }
-  .item-search-option { padding: 10px 12px; font-size: 13px; cursor: pointer; }
-  .item-search-option:hover { background: var(--paper-dim); }
-  .item-search-empty { padding: 10px 12px; font-size: 12px; color: var(--ink-dim); }
+  .item-search-dropdown { display: none; position: absolute; inset: calc(100% + 4px) 0 auto; z-index: 20; max-height: 260px; overflow-y: auto; border: 1px solid var(--purple-line); border-radius: var(--radius); background: #fff; box-shadow: 0 8px 24px rgb(31 24 48 / .14); }
+  .item-search-option { padding: 12px; cursor: pointer; }
+  .item-search-option:hover { background: var(--purple-soft); }
+  .item-search-empty { padding: 12px; color: var(--ink-dim); font-size: 14px; }
+  .item-list-more-row td { height: 48px; color: var(--purple); font-weight: 600; text-align: center; cursor: pointer; }
+  @keyframes itemJumpFlash { 0%, 30% { background: #ddcff2; } 100% { background: transparent; } }
+  .item-jump-highlight, tr.item-jump-highlight td { animation: itemJumpFlash 1.8s ease; }
 
-  .item-list-more-row td {
-    text-align: center; color: var(--gold-dark); font-weight: 600; cursor: pointer;
-  }
-
-  @keyframes itemJumpFlash {
-    0%, 30% { background: var(--gold-light); }
-    100% { background: transparent; }
-  }
-  .item-jump-highlight { animation: itemJumpFlash 1.8s ease; }
-  tr.item-jump-highlight td { animation: itemJumpFlash 1.8s ease; }
-
-  .calendar-nav {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 12px;
-  }
-  .calendar-nav button {
-    font-size: 18px;
-    padding: 4px 14px;
-    color: var(--ink);
-    background: var(--paper-dim);
-    border-radius: 8px;
-  }
-  .calendar-nav button:disabled { opacity: 0.3; cursor: default; }
-  .calendar-nav span { font-size: 14px; font-weight: 600; color: var(--ink); }
-  .calendar-grid {
-    display: grid;
-    grid-template-columns: repeat(7, 1fr);
-    gap: 4px;
-  }
-  .cal-weekday {
-    text-align: center;
-    font-size: 11px;
-    color: var(--ink-dim);
-    padding: 4px 0;
-  }
-  .cal-day {
-    aspect-ratio: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    border-radius: 8px;
-    font-size: 13px;
-    color: var(--ink);
-    cursor: pointer;
-    position: relative;
-  }
-  .cal-day:hover { background: var(--paper-dim); }
-  .cal-day-today { font-weight: 700; border: 1.5px solid var(--gold-dark); }
-  .cal-day-has-data { background: rgba(62,131,104,0.10); }
-  .cal-day-future { color: var(--ink-dim); opacity: 0.35; cursor: default; }
+  .calendar-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-weight: 600; }
+  .calendar-nav button { width: 44px; height: 44px; border-radius: var(--radius); background: var(--purple-soft); color: var(--purple); font-size: 20px; }
+  .calendar-nav button:disabled { opacity: .35; cursor: default; }
+  .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .cal-weekday { padding: 4px 0; color: var(--ink-dim); font-size: 13px; text-align: center; }
+  .cal-day { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; aspect-ratio: 1; border-radius: var(--radius); cursor: pointer; }
+  .cal-day:hover { background: var(--purple-soft); }
+  .cal-day-today { font-weight: 700; box-shadow: inset 0 0 0 1.5px var(--purple); }
+  .cal-day-future { color: #a39cb0; cursor: default; }
   .cal-day-future:hover { background: none; }
-  .cal-day-in-range { background: rgba(201,150,60,0.22); }
-  .cal-day-range-edge { background: var(--gold-dark); color: var(--paper); font-weight: 700; }
-  .cal-dot {
-    width: 5px; height: 5px;
-    border-radius: 50%;
-    background: var(--gold-dark);
-    margin-top: 2px;
+  .cal-day-in-range { background: #e5daf5; }
+  .cal-day-range-edge { background: var(--purple); color: #fff; font-weight: 700; }
+  .cal-dot { width: 5px; height: 5px; margin-top: 2px; border-radius: 50%; background: currentColor; color: var(--purple); }
+  .cal-day-range-edge .cal-dot { color: #fff; }
+
+  /* ---------- 登录 ---------- */
+  body:has(#view-login[style*="display: block"]) { padding: 0; background: var(--wall); }
+  body:has(#view-login[style*="display: block"]) header { display: none; }
+  body:has(#view-login[style*="display: block"]) main { max-width: none; padding: 0; }
+  #view-login { min-height: 100svh; padding: calc(max(56px, (100svh - 500px) * .42) + env(safe-area-inset-top)) 28px 40px; }
+  #view-login .card { width: 100%; max-width: 320px; margin: 0 auto; padding: 0; border: 0; }
+  .login-brand { display: grid; justify-items: center; gap: 14px; margin: 0 0 36px; font-size: 22px; font-weight: 650; }
+  .login-brand img { width: 84px; }
+  #view-login h2 { justify-content: center; font-size: 16px; }
+  #view-login input:not([type=checkbox]) { height: 48px; border-color: #a08cc2; }
+  .password-wrap { position: relative; }
+  #view-login .password-wrap input { padding-right: 60px; }
+  .password-wrap button { position: absolute; right: 0; top: 0; height: 48px; padding: 0 14px; color: var(--purple); font-size: 14px; font-weight: 550; }
+  .config-body label.remember { display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 44px; margin: -4px 0 4px; color: var(--ink); cursor: pointer; }
+  #view-login .btn-primary { height: 50px; margin-top: 4px; }
+  #view-login.wrong form { animation: shake .36s ease-out; }
+  @keyframes shake { 20% { transform: translateX(-7px); } 45% { transform: translateX(5px); } 70% { transform: translateX(-3px); } }
+
+  /* ---------- 开场动画。箱子和柱子的位置按 logo.svg 换算成百分比 ---------- */
+  #splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; overflow: hidden; background: var(--wall); }
+  .sp-logo { position: relative; width: min(50vw, 220px); aspect-ratio: 432 / 364; will-change: transform; }
+  .sp-goods { position: absolute; inset: 0; transform-origin: 50% 100%; animation: press .3s 1.03s ease-out; }
+  .sp-goods i { position: absolute; width: 13.2%; height: 15.66%; border-radius: 21%; background: var(--purple); transform-origin: 50% 100%; animation: drop .5s both; }
+  .sp-goods .pillar { left: 19.68%; top: 44.23%; width: 20.37%; height: 54.12%; border-radius: 15.9% / 7.1%; background: #c4aee6; }
+  .sp-goods .b1 { left: 49.77%; top: 81.04%; animation-delay: .13s; } .sp-goods .b2 { left: 68.06%; top: 81.04%; animation-delay: .24s; }
+  .sp-goods .b3 { left: 49.77%; top: 59.34%; animation-delay: .38s; } .sp-goods .b4 { left: 68.06%; top: 59.34%; animation-delay: .49s; }
+  .sp-house { position: absolute; inset: 0; width: 100%; overflow: visible; transform-origin: 50% 100%; animation: drop .52s .74s both; }
+  @keyframes drop {
+    0% { transform: translateY(-75svh); animation-timing-function: cubic-bezier(.5, 0, .9, .6); }
+    58% { transform: none; }
+    68% { transform: scale(1.05, .92); }
+    82% { transform: translateY(-4%) scale(.99, 1.02); }
+    100% { transform: none; }
   }
+  @keyframes press { 30% { transform: scale(1.02, .95); } }
+  #splash.waiting .sp-goods i { animation: hop 1.2s infinite; }
+  #splash.waiting .b1 { animation-delay: .15s !important; } #splash.waiting .b2 { animation-delay: .3s !important; } #splash.waiting .b3 { animation-delay: .15s !important; } #splash.waiting .b4 { animation-delay: .3s !important; }
+  @keyframes hop { 0%, 40%, 100% { transform: none; } 18% { transform: translateY(-9%); } }
+  #splash.leaving { background: transparent; transition: background .24s .26s; pointer-events: none; }
+  /* 缩小的图标到位之前，先不露出页面上的那个 */
+  body:has(#splash) .login-brand img, body:has(#splash) header .mark img { visibility: hidden; }
+  body:has(#splash):not(.reveal) #view-login .card > * { opacity: 0; }
+  .reveal #view-login .card > * { animation: rise .4s .32s ease-out both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+  @media (prefers-reduced-motion: reduce) { #splash *, .reveal * { animation: none !important; } }
   .dairy-review:empty { display: none; }
   .dairy-review { margin: 10px 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
   .dairy-tip { background: #fff7e6; color: #74480b; padding: 10px 12px; border-radius: 10px; margin-top: 6px; }
@@ -614,10 +309,18 @@
 </head>
 <body>
 
+<!-- 开场：柱子和箱子掉下来，房子盖上去，缩小后露出登录页或主页。点一下可以跳过 -->
+<div id="splash" aria-hidden="true">
+  <div class="sp-logo">
+    <div class="sp-goods"><i class="pillar"></i><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i></div>
+    <svg class="sp-house" viewBox="40 74 432 364"><path d="M60 418V226q0-20 17-30L242 98q14-8 28 0l165 98q17 10 17 30v192" fill="none" stroke="#6641a0" stroke-width="29" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </div>
+</div>
+
 <header>
   <div class="header-main">
-    <button id="backBtn" style="display:none;">←</button>
-    <div class="mark"><img src="icon-192.png" alt="库存管家"></div>
+    <button id="backBtn" aria-label="返回" style="display:none;"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="mark"><img src="logo.svg" alt=""></div>
     <div class="header-titles">
       <h1 id="headerTitle">库存管家</h1>
       <p id="headerSubtitle">选择门店</p>
@@ -635,6 +338,7 @@
   <!-- 登录 / 首次设置管理员账号 -->
   <div class="view" id="view-login">
     <div class="card" id="registerAdminCard" style="display:none;">
+      <div class="login-brand"><img src="logo.svg" alt="">库存管家</div>
       <h2>设置管理员账号</h2>
       <div class="config-body open">
         <label>你的名字</label>
@@ -650,19 +354,19 @@
       </div>
     </div>
     <div class="card" id="loginCard" style="display:none;">
-      <h2>登录</h2>
-      <div class="config-body open">
-        <label>用户名</label>
-        <input id="loginUsername" placeholder="用户名">
-        <label>密码</label>
-        <input id="loginPassword" type="password" placeholder="密码">
-        <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-dim);margin:8px 0 0;">
-          <input type="checkbox" id="rememberUsernameCheck" style="width:auto;margin:0;"> 记住用户名
+      <div class="login-brand"><img src="logo.svg" alt="">库存管家</div>
+      <form class="config-body open" id="loginForm">
+        <label for="loginUsername">用户名</label>
+        <input id="loginUsername" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+        <label for="loginPassword">密码</label>
+        <div class="password-wrap"><input id="loginPassword" type="password" autocomplete="current-password"><button type="button" id="showPasswordBtn">显示</button></div>
+        <label class="remember">
+          <input type="checkbox" id="rememberUsernameCheck"> 记住用户名
         </label>
 
         <button class="btn-primary" id="loginBtn">登录</button>
         <div class="status-line" id="loginStatus"></div>
-      </div>
+      </form>
     </div>
   </div>
 
@@ -697,7 +401,7 @@
       <h2>导出月度消耗表</h2>
       <div style="display:flex;gap:8px;align-items:center;">
         <select id="monthlyExportMonth" style="flex:1;"></select>
-        <button class="btn-secondary" id="monthlyExportBtn" style="width:auto;padding:10px 16px;white-space:nowrap;">导出 Excel</button>
+        <button class="btn-secondary" id="monthlyExportBtn" style="width:auto;white-space:nowrap;">导出 Excel</button>
       </div>
       <div class="status-line" id="monthlyExportStatus"></div>
     </div>
@@ -711,10 +415,10 @@
          是 display:contents,两组卡片会拼回原来那种从上到下一条线的顺序,
          跟改之前完全一样,不影响手机版。 -->
     <div class="detail-col">
-    <div class="card" id="currencyCard" style="display:none;padding:16px 20px;">
+    <div class="card" id="currencyCard" style="display:none;">
       <div style="display:flex;align-items:center;justify-content:space-between;">
-        <span class="hint">结算货币(消耗金额按这个换算显示)</span>
-        <select id="settlementCurrencySelect"></select>
+        <span>结算货币 <small class="hint" style="display:block;">消耗金额按这个换算显示</small></span>
+        <select id="settlementCurrencySelect" style="width:150px;"></select>
       </div>
       <div class="status-line" id="ratesStatus"></div>
     </div>
@@ -727,10 +431,11 @@
         <div class="item-search-dropdown" id="stockSummarySearchDropdown"></div>
       </div>
       <div id="stockSummary"></div>
+      <p id="stockEditHint" class="hint" style="margin:10px 0 0;" hidden>点一个物品可以直接改库存</p>
     </div>
 
     <div class="card" id="todayEntryCard">
-      <h2><span>今天的记录 <span class="hint" id="dateLabel"></span></span> <button class="btn-ghost" id="manageFieldsBtn">管理字段</button></h2>
+      <h2><span>今天的记录 <span class="hint" id="dateLabel" role="status"></span></span> <button class="btn-ghost" id="manageFieldsBtn">管理字段</button></h2>
       <div id="fieldsManage" style="display:none;margin-bottom:14px;">
         <div id="currentFieldsList"></div>
         <div class="add-item-form">
@@ -748,6 +453,7 @@
         <button class="btn-secondary" id="addFieldBtn" style="margin-top:8px;">添加字段</button>
         <div class="status-line" id="fieldFormStatus"></div>
       </div>
+      <div id="freshStatus" class="fresh" role="alert" hidden></div>
       <div id="noteEntrySection" style="display:none;margin-bottom:14px;">
         <div id="noteEntryFields"></div>
       </div>
@@ -869,12 +575,12 @@
           <select class="price" id="newItemCurrency"></select>
         </div>
         <div id="newItemStartingStockRow" style="display:none;margin-top:8px;">
-          <input id="newItemStartingStock" type="number" step="0.01" placeholder="起始库存(可不填)" style="width:100%;padding:10px 12px;border-radius:10px;border:1.5px solid var(--paper-dim);font-size:13px;">
+          <input id="newItemStartingStock" type="number" step="0.01" placeholder="起始库存(可不填)">
           <div class="hint" style="margin-top:4px;">填了这个,以后第一次真正盘点就能算出消耗;不填的话第一次盘点还是会显示"暂无消耗数据"</div>
         </div>
         <button class="btn-secondary" id="addItemBtn" style="margin-top:8px;">添加物品</button>
 
-        <div style="margin-top:16px;padding-top:16px;border-top:1px dashed var(--paper-dim);">
+        <div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--line);">
           <div style="font-weight:700;margin-bottom:4px;">从 Excel 批量导入</div>
           <div class="hint" style="margin-bottom:8px;">
             表格第一行当标题(会跳过),第一列是物品名称(必须),第二列单位、
@@ -885,7 +591,7 @@
           <button class="btn-secondary" id="importItemsBtn">选择 Excel 文件导入</button>
           <div class="status-line" id="importItemsStatus"></div>
 
-          <div style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--paper-dim);">
+          <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line);">
             <div class="hint" style="margin-bottom:8px;">
               表格格式很乱、列不固定、不想按上面的格式整理?可以用 AI 识别——
               会把表格内容发给 Claude 解析,导入前一样会给你看一遍预览再确认。
@@ -896,11 +602,11 @@
           </div>
         </div>
 
-        <div style="margin-top:20px;padding-top:16px;border-top:1px dashed var(--paper-dim);">
+        <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--line);">
           <div style="font-weight:700;margin-bottom:4px;">自定义条目</div>
           <div class="hint" style="margin-bottom:8px;">跟物品无关、按天记录的自由文本,比如"当日营业额"或者"应到货/实际缺"备注</div>
           <div id="currentNoteFieldsList"></div>
-          <input id="newNoteFieldName" placeholder="名称,如 当日营业额" style="width:100%;padding:10px 12px;border-radius:10px;border:1.5px solid var(--paper-dim);font-size:13px;margin-top:4px;">
+          <input id="newNoteFieldName" placeholder="名称,如 当日营业额">
           <button class="btn-secondary" id="addNoteFieldBtn" style="margin-top:8px;">添加自定义条目</button>
         </div>
       </div>
@@ -1073,7 +779,8 @@ function leaveCategory() {
     if (byId(id)) byId(id).value = "";
   }
   byId("todayEntryCard").inert = false;
-  byId("view-detail").inert = false;
+  onlyEntry(false);
+  freshness("");
 }
 function showSaveMessage(message, failure = false) {
   const status = byId("directSaveStatus");
@@ -1815,18 +1522,70 @@ const isShiftLeaderUp = () => myLevel() >= ROLE_LEVELS.shift_leader;
 // "某一天某个人的记录"是不是当前登录的这个人自己的,决定要不要显示删除按钮。
 const myEditorName = () => !!currentUser && (currentUser.displayName || currentUser.username);
 
+// ---------- 本机数据 ----------
+// 打开和换页先用本机上次的数据，不等网络；后台再取最新的。只存读到的数据，不存未提交的录入。
+// 换账号、退出、登录失效都会清空。存不进去（无痕模式、桌面版）就只留在内存里，功能不变。
+const local = {
+  data: new Map(), owner: null,
+  db() {
+    return this.opening ||= new Promise((resolve, reject) => {
+      const req = indexedDB.open("kucun-local", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("kv");
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  },
+  async run(mode, fn) {
+    try {
+      const store = (await this.db()).transaction("kv", mode).objectStore("kv"), req = fn(store);
+      return await new Promise((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
+    } catch { return null; }
+  },
+  async load(userId) {
+    const [keys, values] = await Promise.all([this.run("readonly", s => s.getAllKeys()), this.run("readonly", s => s.getAll())]);
+    const saved = new Map((keys || []).map((k, i) => [k, values?.[i]]));
+    if (saved.get("owner") !== String(userId)) return this.use(userId);
+    this.owner = String(userId);
+    this.data = saved;
+  },
+  use(userId) {
+    if (this.owner === String(userId)) return;
+    this.clear();
+    this.owner = String(userId);
+    this.set("owner", this.owner);
+  },
+  get(key) { return this.data.get(key); },
+  set(key, value) { if (this.owner) { this.data.set(key, value); this.run("readwrite", s => s.put(value, key)); } },
+  drop(key) { this.data.delete(key); this.run("readwrite", s => s.delete(key)); },
+  clear() { this.owner = null; this.data = new Map(); return this.run("readwrite", s => s.clear()); },
+};
+const sameData = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// 学习反馈只给店长本人看，不留在本机。
+function withoutFeedback(snap) {
+  const { canViewReview, ...rest } = snap;
+  return { ...rest, log: snap.log.map(r => {
+    if (!r.values || !Object.hasOwn(r.values, "__dairyReviewV1")) return r;
+    const { __dairyReviewV1, ...values } = r.values;
+    return { ...r, values };
+  }) };
+}
+
 // ---------- 后端调用(text/plain 发 POST 是为了躲开 CORS 预检,跟 google-apps-script.gs 的注释对应) ----------
 const SESSION_KEY = "inventory_butler_session_v2";
 
 function saveSession(token, user) {
   authToken = token;
   currentUser = user;
+  local.use(user.id);
   localStorage.setItem(SESSION_KEY, JSON.stringify({ token, user }));
 }
 
 function clearSession() {
   authToken = null;
   currentUser = null;
+  accountsSeen = null;
+  filling = null;
+  local.clear();
   localStorage.removeItem(SESSION_KEY);
 }
 
@@ -1914,14 +1673,6 @@ function populateCurrencySelect(select) {
   select.innerHTML = CURRENCIES.map(c => `<option value="${c.code}">${c.name} ${c.code}</option>`).join("");
 }
 
-// 跟桌面版/工资App店铺选择页一样的固定调色板:同一个 id 每次都算出同一个颜色
-const AVATAR_PALETTE = ["#0a6e5c", "#5b3aa0", "#b5541c", "#1c6fb5", "#8a1c4f", "#4a7c1c", "#a03434"];
-function avatarColor(key) {
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) { hash = (hash * 31 + key.charCodeAt(i)) >>> 0; }
-  return AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
-}
-
 const todayStr = () => {
   const d = new Date();
   return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
@@ -1979,6 +1730,7 @@ function showView(name) {
   document.getElementById("editEntryCard").style.display = "none";
   editingEntry = null;
   currentViewName = name;
+  document.querySelector("meta[name=theme-color]").content = name === "login" ? "#f0e9fa" : "#ffffff";
   restoreScrollFor(name);
   const backBtn = document.getElementById("backBtn");
   const manageBtn = document.getElementById("manageBtn");
@@ -2097,9 +1849,11 @@ document.getElementById("logoutBtn").addEventListener("click", async () => {
 
 // ---------- 门店选择 ----------
 async function loadStores() {
-  const version = pageVersion;
+  const version = pageVersion, saved = local.get("stores");
+  if (saved) { stores = saved; renderStoreTiles(); }
   const data = await apiGet("listStores", {});
-  if (version !== pageVersion) return;
+  local.set("stores", data.stores);
+  if (version !== pageVersion || sameData(stores, data.stores) && saved) return;
   stores = data.stores;
   renderStoreTiles();
 }
@@ -2116,7 +1870,7 @@ function renderStoreTiles() {
     const initial = (s.name.trim().charAt(0) || "?").toUpperCase();
     tile.innerHTML = `
       ${manageMode ? '<button class="tile-del">×</button>' : ""}
-      <div class="tile-avatar" style="background:${avatarColor(s.id)};">${initial}</div>
+      <div class="tile-avatar">${initial}</div>
       <div class="tile-name">${escaped(s.name)}</div>
     `;
     tile.addEventListener("click", () => { if (!manageMode) selectStore(s); });
@@ -2133,7 +1887,7 @@ async function deleteStore(id) {
   if (!confirm("删除这个门店?此操作会删除这个门店的所有分类/物品/记录数据,且无法恢复。")) return;
   await apiPost("deleteStore", { storeId: id });
   if (version !== pageVersion) return;
-  stores = (await apiGet("listStores", {})).stores;
+  local.set("stores", stores = (await apiGet("listStores", {})).stores);
   if (version !== pageVersion) return;
   renderStoreTiles();
 }
@@ -2154,7 +1908,7 @@ document.getElementById("saveStoreBtn").addEventListener("click", async () => {
     if (version !== pageVersion) return;
     document.getElementById("newStoreName").value = "";
     statusEl.className = "status-line"; statusEl.textContent = "";
-    stores = (await apiGet("listStores", {})).stores;
+    local.set("stores", stores = (await apiGet("listStores", {})).stores);
     if (version !== pageVersion) return;
     renderStoreTiles();
   } catch (err) {
@@ -2166,19 +1920,49 @@ document.getElementById("saveStoreBtn").addEventListener("click", async () => {
 // ---------- 分类选择 ----------
 async function loadCategories() {
   const version = pageVersion, request = ++requestVersion;
-  const el = byId("categoryTiles");
-  categories = [];
-  el.textContent = "加载中…";
+  const el = byId("categoryTiles"), key = "cats:" + currentStore.id, saved = local.get(key);
+  categories = saved || [];
+  if (saved) renderCategoryTiles();
+  else el.textContent = "加载中…";
   try {
     const data = await apiGet("listCategories", { storeId: currentStore.id });
-    if (version !== pageVersion || request !== requestVersion) return;
-    categories = data.categories;
-    renderCategoryTiles();
+    for (const c of saved || []) if (!data.categories.some(n => sameId(n.id, c.id))) local.drop("snap:" + c.id);
+    local.set(key, data.categories);
+    if (version === pageVersion && request === requestVersion && !(saved && sameData(saved, data.categories))) {
+      categories = data.categories;
+      renderCategoryTiles();
+    }
+    fillMissing(data.categories);
   } catch (err) {
-    if (version === pageVersion && request === requestVersion) el.textContent = "加载失败：" + err.message;
+    if (version === pageVersion && request === requestVersion && !saved) el.textContent = "加载失败：" + err.message;
   }
 }
-
+// 第一次用这台设备：在后台把还没有的分类逐个取回来，之后点哪个都不用等。
+// 一次一个，隔开时间，不占满 Google 表格每分钟的读取次数。
+let filling = null; // 正在为哪个账号、哪家店取。换人或换店后，旧的自己停下
+async function fillMissing(list) {
+  const key = local.owner + ":" + currentStore?.id, active = () => filling === key && local.owner && key.startsWith(local.owner + ":");
+  if (filling === key || !local.owner) return;
+  filling = key;
+  try {
+    for (const c of list) {
+      if (local.get("snap:" + c.id)) continue;
+      await new Promise(done => setTimeout(done, 1200));
+      if (!active()) return;
+      if (document.hidden || local.get("snap:" + c.id)) continue;
+      const snap = await apiGet("categorySnapshot", { categoryId: c.id });
+      if (!active()) return;
+      local.set("snap:" + c.id, withoutFeedback(snap));
+      if (currentViewName === "categories" && !manageMode) renderCategoryTiles();
+    }
+  } catch { /* 取不到就等点开时再取 */ } finally { if (filling === key) filling = null; }
+}
+// 用本机已有的数据数一下缺货和偏低，不额外请求。
+function stockNote(id) {
+  const low = (local.get("snap:" + id)?.items || []).map(it => it.lowStock?.status);
+  const out = low.filter(v => v === "out").length, few = low.filter(v => v === "low").length;
+  return out || few ? `<div class="tile-note">${[out && `<b class="out">缺货 ${out}</b>`, few && `<b class="low">偏低 ${few}</b>`].filter(Boolean).join("　")}</div>` : "";
+}
 function renderCategoryTiles() {
   const el = document.getElementById("categoryTiles");
   el.innerHTML = "";
@@ -2191,8 +1975,9 @@ function renderCategoryTiles() {
     const initial = (c.name.trim().charAt(0) || "?").toUpperCase();
     tile.innerHTML = `
       ${manageMode ? '<button class="tile-del">×</button>' : ""}
-      <div class="tile-avatar" style="background:${avatarColor(c.id)};">${initial}</div>
+      <div class="tile-avatar">${initial}</div>
       <div class="tile-name">${escaped(c.name)}</div>
+      ${stockNote(c.id)}
     `;
     tile.addEventListener("click", () => { if (!manageMode) selectCategory(c); });
     if (manageMode) {
@@ -2214,7 +1999,7 @@ document.getElementById("saveCategoryBtn").addEventListener("click", async () =>
     if (version !== pageVersion) return;
     document.getElementById("newCategoryName").value = "";
     statusEl.textContent = "";
-    categories = (await apiGet("listCategories", { storeId: currentStore.id })).categories;
+    local.set("cats:" + currentStore.id, categories = (await apiGet("listCategories", { storeId: currentStore.id })).categories);
     if (version !== pageVersion) return;
     renderCategoryTiles();
   } catch (err) {
@@ -2232,7 +2017,7 @@ async function deleteCategory(categoryId) {
   if (typed !== name) { alert("输入的名称不匹配,已取消删除"); return; }
   await apiPost("deleteCategory", { categoryId });
   if (version !== pageVersion) return;
-  categories = (await apiGet("listCategories", { storeId: currentStore.id })).categories;
+  local.set("cats:" + currentStore.id, categories = (await apiGet("listCategories", { storeId: currentStore.id })).categories);
   if (version !== pageVersion) return;
   renderCategoryTiles();
 }
@@ -2427,20 +2212,89 @@ async function selectCategory(cat) {
   const calendarGrid = document.getElementById("calendarGrid");
   calendarGrid.innerHTML = `<div class="empty" style="grid-column:1/-1;">加载中…</div>`;
 
+  const saved = local.get("snap:" + cat.id);
+  if (saved) {
+    applySnapshot(saved);
+    onlyEntry(true);
+    freshness("正在核对最新库存…");
+  }
   try {
-    await refreshCategory();
+    await startFresh(true);
   } catch (err) {
     if (version !== pageVersion) return;
+    if (saved) { freshness("没连上，现在看到的是上次的数据。", true); return; }
     byId("noItemsHint").textContent = "加载失败，请返回重试。" + err.message;
     calendarGrid.textContent = "未能加载记录";
   }
 }
+// 先显示的是本机上次的数据。核对到最新之前可以先填数，但不能计算、保存和改设置。
+let freshJob = null;
+function startFresh(quiet) {
+  const job = refreshCategory(quiet);
+  freshJob = job;
+  job.catch(() => {}).then(() => { if (freshJob === job) freshJob = null; });
+  return job;
+}
+const ENTRY_ONLY = ["currencyCard", "stockSummary", "manageFieldsBtn", "allHistoryCard", "itemsSettingsCard", "viewIncomingBtn"];
+function onlyEntry(on) {
+  byId("view-detail").inert = false;
+  for (const id of ENTRY_ONLY) byId(id).inert = on;
+}
+function freshness(text, failed = false) {
+  // 核对中的提示写在标题里，不另占一行：消失时页面不能跳，不然正要点的按钮会点空。
+  byId("dateLabel").textContent = text && !failed ? text : "今天 " + todayStr();
+  const el = byId("freshStatus");
+  el.hidden = !failed;
+  el.replaceChildren(text);
+  if (failed) {
+    const retry = document.createElement("button");
+    retry.className = "btn-ghost";
+    retry.textContent = "重试";
+    retry.onclick = () => ensureFresh();
+    el.append(retry);
+  }
+}
+async function ensureFresh() {
+  if (categoryReady) return true;
+  const version = pageVersion;
+  freshness("正在核对最新库存…");
+  try {
+    if (freshJob) await freshJob.catch(() => false);
+    if (version === pageVersion && !categoryReady) await startFresh(false);
+  } catch (err) {
+    if (version === pageVersion) freshness("没连上，暂时不能计算和保存。填的数还在。", true);
+  }
+  return version === pageVersion && categoryReady;
+}
+// 正在填数时不重画表格，等手指离开输入框再换成新数据，键盘不会收起来。
+function whenNotTyping() {
+  const typing = el => !!el?.matches?.("#view-detail input, #view-detail select");
+  if (!typing(document.activeElement)) return Promise.resolve();
+  return new Promise(done => document.addEventListener("focusout", function check(e) {
+    if (typing(e.relatedTarget)) return;
+    document.removeEventListener("focusout", check);
+    done();
+  }));
+}
 
-async function refreshCategory() {
+async function refreshCategory(quiet = false) {
   if (!currentCategory) return false;
   const version = pageVersion, request = ++requestVersion;
-  const data = await apiGet("categorySnapshot", { categoryId: currentCategory.id });
+  const categoryId = currentCategory.id, data = await apiGet("categorySnapshot", { categoryId: categoryId });
+  const key = "snap:" + categoryId, before = local.get(key), clean = withoutFeedback(data);
+  local.set(key, clean);
   if (version !== pageVersion || request !== requestVersion) return false;
+  if (!quiet || !before || data.canViewReview || !sameData(before, clean)) {
+    if (quiet) await whenNotTyping();
+    if (version !== pageVersion || request !== requestVersion) return false;
+    applySnapshot(data);
+  }
+  categoryReady = true;
+  onlyEntry(false);
+  freshness("");
+  return true;
+}
+function applySnapshot(data) {
   const needRates = !categoryReady || data.currency !== settlementCurrency || !exchangeRates;
   if (needRates) exchangeRates = null;
   invalidatePreview();
@@ -2451,14 +2305,11 @@ async function refreshCategory() {
   applyItemsAndStock(data);
   applySettlementCurrency(data.currency || "CNY");
   applyLog(data.log);
-  categoryReady = true;
   dismissReview(true);
   sharedDairyHints=data.dairyHints||{};
   reviewAllowed=dairyEnabled() && isManagerUp() && data.canViewReview===true;
   byId("managerReview").hidden=!reviewAllowed;
-  byId("view-detail").inert = false;
   if (needRates) refreshExchangeRates();
-  return true;
 }
 
 // ---------- 结算货币 + 实时汇率 ----------
@@ -2728,7 +2579,7 @@ function renderNoteEntrySection() {
     inp.type = "text";
     inp.dataset.note = f.id;
     inp.value = noteDraft[f.id] ?? existing?.value ?? "";
-    inp.style.cssText = "width:100%;padding:10px 12px;border-radius:10px;border:1.5px solid var(--paper-dim);font-size:13px;margin-top:4px;";
+    inp.style.marginTop = "4px";
     inp.addEventListener("input", () => {
       noteDraft[f.id] = inp.value;
       invalidatePreview();
@@ -2861,7 +2712,7 @@ function renderItemRows() {
     const tr = document.createElement("tr");
     tr.dataset.itemId = it.id;
     tr.innerHTML = `<td class="item-name-cell">${it.name}${nameHint}</td>` +
-      fields.map(f => `<td><input type="${f.type === "number" ? "number" : "text"}" ${f.type === "number" ? 'step="1"' : ""} data-id="${it.id}" data-field="${f.id}"></td>`).join("");
+      fields.map(f => `<td><input type="${f.type === "number" ? "number" : "text"}" ${f.type === "number" ? 'step="1" inputmode="decimal"' : ""} aria-label="${escaped(it.name)} ${escaped(f.name)}" data-id="${it.id}" data-field="${f.id}"></td>`).join("");
     body.appendChild(tr);
   });
 
@@ -3204,13 +3055,14 @@ function renderStockSummary() {
   el.innerHTML = "";
   const canEdit = isShiftLeaderUp();
   const visibleItems = stockSummaryExpanded ? items : items.slice(0, ITEM_LIST_PAGE_SIZE);
+  byId("stockEditHint").hidden = !canEdit;
   visibleItems.forEach(it => {
     const val = latestStockCheck[it.id];
     const tile = document.createElement("div");
     const statusClass = it.lowStock ? "stock-tile-" + it.lowStock.status : (val !== undefined ? "stock-tile-ok" : "");
     tile.className = "stock-tile" + (statusClass ? " " + statusClass : "");
     tile.dataset.itemId = it.id;
-    const hint = canEdit ? (val !== undefined ? "点击修改" : "暂无记录·点击设置") : (val !== undefined ? "" : "暂无记录");
+    const hint = val !== undefined ? "" : canEdit ? "点击设置" : "暂无记录";
     const statusLabel = it.lowStock ? lowStockTileLabel(it.lowStock) : "";
     tile.innerHTML = `
       <div class="stock-tile-name">${it.name}</div>
@@ -3915,7 +3767,7 @@ function openDayDetail(date, dayRows) {
   const missingItems = items.filter(it => !recordedItemIds.has(String(it.id)));
   if (missingItems.length > 0) {
     const addSection = document.createElement("div");
-    addSection.style.cssText = "margin-top:16px;padding-top:12px;border-top:1px dashed var(--paper-dim);";
+    addSection.style.cssText = "margin-top:16px;padding-top:12px;border-top:1px solid var(--line);";
     const label = document.createElement("div");
     label.style.cssText = "font-size:12px;color:var(--ink-dim);margin-bottom:8px;";
     label.textContent = "还没有记录的物品(补录):";
@@ -4521,15 +4373,19 @@ async function handleAiImportItemsFile(file) {
 const REMEMBER_USERNAME_KEY = "inventory_butler_username_v2";
 
 async function initLoginView() {
-  const hasAdminFlag = (await apiGet("hasAdmin", {})).hasAdmin;
-  document.getElementById("registerAdminCard").style.display = hasAdminFlag ? "none" : "block";
-  document.getElementById("loginCard").style.display = hasAdminFlag ? "block" : "none";
+  // 先显示登录，不等服务器。只有还没有管理员时才换成“设置管理员”。
+  byId("registerAdminCard").style.display = "none";
+  byId("loginCard").style.display = "block";
   const rememberedUsername = localStorage.getItem(REMEMBER_USERNAME_KEY);
   if (rememberedUsername) {
     document.getElementById("loginUsername").value = rememberedUsername;
     document.getElementById("rememberUsernameCheck").checked = true;
   }
-
+  const { hasAdmin } = await apiGet("hasAdmin", {}).catch(() => ({ hasAdmin: true }));
+  if (!hasAdmin && currentViewName === "login") {
+    byId("registerAdminCard").style.display = "block";
+    byId("loginCard").style.display = "none";
+  }
 }
 
 async function afterLogin(user) {
@@ -4579,11 +4435,21 @@ document.getElementById("registerAdminBtn").addEventListener("click", async () =
   }
 });
 
-document.getElementById("loginBtn").addEventListener("click", async () => {
+byId("showPasswordBtn").addEventListener("click", e => {
+  const input = byId("loginPassword"), show = input.type === "password";
+  input.type = show ? "text" : "password";
+  e.target.textContent = show ? "隐藏" : "显示";
+});
+byId("loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (byId("loginBtn").disabled) return;
   const username = document.getElementById("loginUsername").value.trim();
   const password = document.getElementById("loginPassword").value;
   const statusEl = document.getElementById("loginStatus");
   if (!username || !password) { statusEl.className = "status-line error"; statusEl.textContent = "请输入用户名和密码"; return; }
+  byId("loginBtn").disabled = true;
+  byId("loginBtn").textContent = "登录中…";
+  byId("view-login").classList.remove("wrong");
   try {
     const result = await apiPost("login", { username, password });
     document.getElementById("loginPassword").value = "";
@@ -4597,6 +4463,7 @@ document.getElementById("loginBtn").addEventListener("click", async () => {
     saveSession(result.token, result.user);
     await afterLogin(result.user);
   } catch (err) {
+    byId("view-login").classList.add("wrong");
     statusEl.className = "status-line error"; statusEl.textContent = err.message;
     // 登录失败(用户名或密码不对)——密码框清空+重新聚焦,逼着重新输入一遍,
     // 不让用户误以为"是不是我打错了但没看清",也避免残留一个已经确认错误的
@@ -4604,6 +4471,9 @@ document.getElementById("loginBtn").addEventListener("click", async () => {
     const pwdEl = document.getElementById("loginPassword");
     pwdEl.value = "";
     pwdEl.focus();
+  } finally {
+    byId("loginBtn").disabled = false;
+    byId("loginBtn").textContent = "登录";
   }
 });
 
@@ -4612,17 +4482,21 @@ function populateStoreSelect(select, storesList) {
   select.innerHTML = storesList.map(s => `<option value="${s.id}">${s.name}</option>`).join("");
 }
 
+let accountsSeen = null; // 只留在内存里
 async function loadAccounts() {
   const version = pageVersion;
   // 管理员看的是跨门店全局列表(每个账号可能在好几个门店、各自角色不一样),
   // 不按 currentStore 过滤;非管理员(经理/班长/员工)只能看"当前这个门店"
   // 跟自己同店的人,必须传 storeId(见 data.js listUsers 的权限设计)。
   const storeId = isAdmin() ? undefined : (currentStore ? currentStore.id : undefined);
+  if (accountsSeen && accountsSeen.storeId === storeId) renderAccountsList(accountsSeen.users, accountsStoresList);
+  else byId("employeeUsersList").textContent = "加载中…";
   const [usersResp, storesResp] = await Promise.all([
     apiGet("listUsers", storeId ? { storeId } : {}),
     apiGet("listStores", {}),
   ]);
   if (version !== pageVersion || currentViewName !== "accounts") return;
+  accountsSeen = { storeId, users: usersResp.users };
   accountsStoresList = storesResp.stores;
   renderAccountsList(usersResp.users, accountsStoresList);
   populateStoreSelect(document.getElementById("newEmpStore"), accountsStoresList);
@@ -4775,8 +4649,8 @@ function renderAdminGrants(el, u, storesList) {
   `).join("");
   const otherStores = storesList.filter(s => !(u.storeRoles || []).some(g => String(g.storeId) === String(s.id)));
   const addGrantHtml = otherStores.length > 0 ? `
-    <div class="row" style="border-top:1px dashed var(--paper-dim);">
-      <select data-action="new-grant-store" style="flex:1;">
+    <div class="row" style="border-top:1px solid var(--line);">
+      <select data-action="new-grant-store">
         ${otherStores.map(s => `<option value="${s.id}">${s.name}</option>`).join("")}
       </select>
       <select data-action="new-grant-role">
@@ -4875,9 +4749,9 @@ document.getElementById("addEmployeeBtn").addEventListener("click", async () => 
 });
 
 // ---------- 事件绑定 ----------
-document.getElementById("calcBtn").addEventListener("click", computeToday);
+document.getElementById("calcBtn").addEventListener("click", async () => { if (await ensureFresh()) computeToday(); });
 document.getElementById("saveBtn").addEventListener("click", saveToday);
-document.getElementById("saveDirectBtn").addEventListener("click", saveDirectly);
+document.getElementById("saveDirectBtn").addEventListener("click", async () => { if (await ensureFresh()) saveDirectly(); });
 document.getElementById("refreshHistoryBtn").addEventListener("click", loadHistory);
 document.getElementById("addItemBtn").addEventListener("click", addItem);
 document.getElementById("importItemsBtn").addEventListener("click", () => {
@@ -4945,6 +4819,45 @@ function makeCollapsible(cardEl, { defaultOpen = true } = {}) {
 // 不需要外层折叠,只留它们本来就有的那一个就够了。
 ["stockSummaryCard", "resultCard", "todayEntryCard"].forEach((id) => makeCollapsible(document.getElementById(id), { defaultOpen: true }));
 
+// ---------- 开场动画 ----------
+// 动画放着的时候，登录恢复和数据照常在后面加载；放完还没好，箱子会一直轻轻跳，直到能用。
+(function splash() {
+  const el = byId("splash"), logo = el.querySelector(".sp-logo");
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches, start = performance.now();
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+  let skipped = false;
+  const skip = () => { skipped = true; };
+  el.addEventListener("pointerdown", skip);
+  document.addEventListener("keydown", skip, { once: true });
+  let shownAt = 0;
+  // 页面真的有东西可看了，才揭开
+  function ready() {
+    if (!currentViewName) return false;
+    shownAt ||= performance.now();
+    if (currentViewName === "login") return true;
+    const tiles = { stores: "storeTiles", categories: "categoryTiles" }[currentViewName];
+    return !tiles || byId(tiles).childElementCount > 0 || performance.now() - shownAt > 4000;
+  }
+  (async () => {
+    while (!skipped && performance.now() - start < (calm ? 300 : 1450)) await wait(30);
+    while (!ready()) { el.classList.add("waiting"); await wait(40); }
+    el.classList.remove("waiting");
+    if (!calm && !skipped) {
+      // 缩到页面上那个图标的位置，正好接上
+      const target = [...document.querySelectorAll("#view-login .login-brand img, header .mark img")].find(i => i.offsetWidth);
+      const a = logo.getBoundingClientRect(), b = target?.getBoundingClientRect();
+      const to = b ? `translate(${b.left + b.width / 2 - a.left - a.width / 2}px, ${b.top + b.height / 2 - a.top - a.height / 2}px) scale(${b.width / a.width})` : "scale(.4)";
+      if (currentViewName === "login") document.body.classList.add("reveal");
+      el.classList.add("leaving");
+      logo.animate([{ transform: "none" }, { transform: to, opacity: b ? 1 : 0 }], { duration: 520, easing: "cubic-bezier(.6,0,.15,1)", fill: "forwards" });
+      await wait(520);
+    }
+    el.remove();
+    await wait(300);
+    document.body.classList.remove("reveal");
+  })();
+})();
+
 // ---------- 启动:注册 service worker,尝试恢复上次登录,否则进登录页 ----------
 (async function boot() {
   populateCurrencySelect(document.getElementById("newItemCurrency"));
@@ -4954,6 +4867,22 @@ function makeCollapsible(cardEl, { defaultOpen = true } = {}) {
   const saved = loadSavedSession();
   if (saved && saved.token && saved.user) {
     authToken = saved.token;
+    await local.load(saved.user.id);
+    currentUser = saved.user;
+    const known = saved.user.role === "admin" ? local.get("stores") : saved.user.stores?.length && local.get("cats:" + saved.user.stores[0].id);
+    if (known) {
+      // 上次登录过：先进去，后台核对账号。登录失效时 apiGet 会退回登录页，断网不退出。
+      const opened = afterLogin(saved.user);
+      opened.catch(() => {});
+      try {
+        const { user } = await apiGet("currentUser", {});
+        if (authToken !== saved.token) return;
+        const changed = !sameData([user.role, user.stores], [saved.user.role, saved.user.stores]);
+        saveSession(saved.token, user);
+        if (changed) await afterLogin(user);
+      } catch { /* 见上 */ }
+      return;
+    }
     try {
       const { user } = await apiGet("currentUser", {});
       saveSession(saved.token, user);
