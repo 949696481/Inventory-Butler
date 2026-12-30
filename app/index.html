@@ -167,24 +167,21 @@
   .entry-table th { color: var(--ink-dim); font-size: 13px; font-weight: 500; white-space: nowrap; }
   .entry-table th:first-child, .entry-table td.item-name-cell { position: sticky; left: 0; z-index: 1; min-width: 104px; padding-left: 0; background: #fff; }
   .entry-table td.item-name-cell { font-weight: 600; }
-  .entry-table td.item-name-cell small { display: block; color: var(--ink-dim); font-size: 13px; font-weight: 400; }
+  .entry-table td.item-name-cell small { display: inline-block; color: var(--ink-dim); font-size: 13px; font-weight: 400; }
   .entry-table input:not([type=checkbox]):not([type=file]) { min-width: 84px; text-align: center; font-weight: 600; }
 
   .field-row-actions { display: flex; flex-shrink: 0; }
   .field-row-actions button { min-width: 40px; height: 44px; color: var(--ink-dim); }
   .field-row-actions button:disabled { opacity: .3; cursor: default; }
 
-  .stock-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
-  .stock-tile { padding: 12px 8px; border-radius: var(--radius); background: var(--purple-soft); text-align: center; cursor: pointer; }
+  .stock-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(133px,100%),1fr)); gap:10px; }
+  .stock-tile { border-radius: var(--radius); }
   .stock-tile-name { color: var(--ink-dim); font-size: 13px; }
   .stock-tile-value { font-size: 22px; line-height: 1.35; font-weight: 700; }
   .stock-tile-value .unit { margin-left: 2px; color: var(--ink-dim); font-size: 13px; font-weight: 400; }
   .stock-tile-hint { color: var(--ink-dim); font-size: 13px; }
-  .stock-tile-more { display: grid; place-items: center; }
   .stock-tile-more .stock-tile-hint { color: var(--purple); font-weight: 600; }
   .stock-tile-status { font-size: 13px; font-weight: 600; }
-  .stock-tile-low .stock-tile-value, .stock-tile-low .stock-tile-status { color: var(--warn); }
-  .stock-tile-out .stock-tile-value, .stock-tile-out .stock-tile-status { color: var(--danger); }
 
   .low-stock-digest-title { color: var(--ink-dim); font-size: 13px; }
   .low-stock-digest-row { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; min-height: 40px; cursor: pointer; }
@@ -316,6 +313,66 @@
   .review-entry .review-reason { background:#f8f6fb;padding:8px 10px;border-radius:9px; }
   .review-entry .btn-ghost { margin:6px 0 0;padding-left:0; }
   #reviewMore { margin-top:8px; }
+
+  /* 货架与录入表使用同一套库存标记 */
+  [data-stock="out"] { --tone:#a12d2a; --wash:#fff0ee; --edge:#efb3aa; }
+  [data-stock="low"] { --tone:#825100; --wash:#fff6df; --edge:#e9c577; }
+  [data-stock="ok"] { --tone:#21674e; --wash:#edf8f2; --edge:#bddfce; }
+  [data-stock="unknown"] { --tone:#56576b; --wash:#f4f5f8; --edge:#d5d7e0; }
+  .stock-filters { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px; }
+  .stock-filters button { display:flex; align-items:center; gap:5px; min-height:38px; padding:5px 9px; border:1px solid var(--edge,var(--purple-line)); color:var(--tone,var(--purple)); border-radius:9px; font-size:13px; }
+  .stock-filters button[aria-pressed=true] { background:var(--tone,var(--purple)); border-color:transparent; color:#fff; }
+  .stock-filters button:disabled { color:var(--ink-dim); border-color:var(--line); cursor:default; }
+  .stock-filters b { font-size:15px; }
+  .stock-tile { display:flex; flex-direction:column; align-items:flex-start; padding:11px 12px; background:var(--wash,#fff); border:1px solid var(--edge,var(--purple-line)); text-align:left; overflow-wrap:anywhere; min-width:0; }
+  .stock-tile:not(button) { cursor:default; }
+  button.stock-tile:hover, .stock-filters button:enabled:hover { box-shadow:inset 0 0 0 1px var(--tone,var(--purple)); }
+  .stock-tile-name { font-size:15px; color:var(--ink); font-weight:600; margin-bottom:8px; }
+  .stock-tile-value { margin-top:auto; font-size:24px; }
+  .stock-tile .stock-tile-status, .stock-tile .stock-tile-value, .entry-state, .low-stock-digest-detail { color:var(--tone); }
+  .stock-tile-status::before, .entry-state::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:currentColor; margin-right:5px; vertical-align:2px; }
+  .stock-tile-more { align-items:center; justify-content:center; text-align:center; border-style:dashed; }
+  .low-stock-digest-row + .low-stock-digest-row { border-top:1px solid var(--line); }
+  .low-stock-digest-name { flex:1; min-width:80px; overflow-wrap:anywhere; }
+  .entry-state { font-size:12px; font-weight:600; display:inline-block; margin-right:7px; }
+  .entry-item-name { display:block; }
+  .stock-tile-more { grid-column:1/-1; padding:9px; }
+  .entry-table input { scroll-margin-bottom:80px; }
+  .card-toggle-chevron { width:32px; height:32px; border-radius:50%; background:var(--purple-soft); }
+  .tile-note b { display:inline-block; border-radius:6px; padding:3px 7px; }
+  .tile-note .out { background:#fff0ee; }
+  .tile-note .low { background:#fff6df; }
+  .tile-note { max-width:56%; text-align:right; }
+  .tile-name { overflow-wrap:anywhere; }
+  .tile:hover .tile-avatar { background:var(--purple); color:white; }
+  #entryProgress progress::-webkit-progress-bar { background:var(--purple-soft); border-radius:8px; }
+  #entryProgress progress::-webkit-progress-value { background:var(--purple); border-radius:8px; }
+  #entryProgress progress { appearance:none; border:0; }
+  @media (min-width:900px) {
+    #view-detail[style*="display: block"] { gap:48px; }
+    #view-detail .detail-col + .detail-col { position:relative; }
+    #view-detail .detail-col + .detail-col::before { position:absolute; content:""; top:24px; bottom:0; left:-24px; width:1px; background:var(--line); }
+  }
+  :lang(en) .stock-filters { display:grid; grid-template-columns:repeat(6,1fr); }
+  :lang(en) .stock-filters button { grid-column:span 2; justify-content:center; padding-inline:3px; }
+  :lang(en) .stock-filters button:nth-child(n+4) { grid-column:span 3; }
+  :lang(en) .stock-filters[hidden] { display:none; }
+  .entry-table .item-name-cell { overflow-wrap:anywhere; max-width:180px; }
+  .entry-table th:not(:first-child) { text-align:center; }
+  .entry-table tr:focus-within td { background:var(--purple-soft); }
+  .entry-table tr.has-entry input:not(:placeholder-shown) { border-color:var(--purple); background:#f8f5fe; }
+  #entryProgress { display:flex; align-items:center; gap:12px; color:var(--ink-dim); font-size:13px; margin:12px 0; }
+  #entryProgress[hidden], .stock-filters[hidden] { display:none; }
+  #entryProgress progress { min-width:0; flex:1; height:8px; accent-color:var(--purple); }
+  #entryProgress button { color:var(--purple); font-weight:600; min-height:36px; }
+  #view-detail h2 { flex-wrap:wrap; gap:8px; }
+  #view-detail h2 > .btn-ghost { margin-left:auto; }
+  #view-detail h2 > .btn-ghost + .card-toggle-chevron { margin-left:0; }
+  #view-detail .card { min-width:0; }
+  @media (max-width:480px) {
+    .stock-filters button { flex:1 0 auto; min-height:42px; justify-content:center; }
+    .entry-table input:not([type=checkbox]):not([type=file]) { min-width:72px; padding:0 6px; }
+  }
 </style>
 </head>
 <body>
@@ -435,17 +492,6 @@
       <div class="status-line" id="ratesStatus"></div>
     </div>
 
-    <div class="card" id="stockSummaryCard" style="display:none;">
-      <h2>目前总库存</h2>
-      <div id="lowStockDigest" style="display:none;"></div>
-      <div class="item-search" id="stockSummarySearch" style="display:none;">
-        <input type="text" id="stockSummarySearchInput" placeholder="搜索物品…">
-        <div class="item-search-dropdown" id="stockSummarySearchDropdown"></div>
-      </div>
-      <div id="stockSummary"></div>
-      <p id="stockEditHint" class="hint" style="margin:10px 0 0;" hidden>点一个物品可以直接改库存</p>
-    </div>
-
     <div class="card" id="todayEntryCard">
       <h2><span>今天的记录 <span class="hint" id="dateLabel" role="status"></span></span> <button class="btn-ghost" id="manageFieldsBtn">管理字段</button></h2>
       <div id="fieldsManage" style="display:none;margin-bottom:14px;">
@@ -473,6 +519,7 @@
         <input type="text" id="entryTableSearchInput" placeholder="搜索物品…">
         <div class="item-search-dropdown" id="entryTableSearchDropdown"></div>
       </div>
+      <div id="entryProgress" hidden><span></span><progress aria-label="今天的记录"></progress><button type="button">查看库存</button></div>
       <div id="entryTableWrap" style="overflow-x:auto;display:none;">
         <table class="entry-table" id="entryTable">
           <thead><tr id="entryTableHead"></tr></thead>
@@ -508,6 +555,18 @@
     </div>
 
     <div class="detail-col">
+    <div class="card" id="stockSummaryCard" style="display:none;">
+      <h2>目前总库存</h2>
+      <div id="stockFilters" class="stock-filters" role="group" aria-label="库存状态"></div>
+      <div id="lowStockDigest" style="display:none;"></div>
+      <div class="item-search" id="stockSummarySearch" style="display:none;">
+        <input type="text" id="stockSummarySearchInput" placeholder="搜索物品…">
+        <div class="item-search-dropdown" id="stockSummarySearchDropdown"></div>
+      </div>
+      <div id="stockSummary"></div>
+      <p id="stockEditHint" class="hint" style="margin:10px 0 0;" hidden>点一个物品可以直接改库存</p>
+    </div>
+
     <section id="managerReview" class="card" hidden>
       <h2><span>学习报告 <span class="hint">店长专属</span></span>
         <button class="btn-ghost" id="reviewOpen" aria-controls="reviewBody" aria-expanded="false">查看报告</button></h2>
@@ -773,6 +832,10 @@ function leaveCategory() {
   fields = [];
   noteFields = [];
   items = [];
+  itemIndex.clear();
+  historyIndex.clear();
+  filledRows.clear();
+  byId("entryProgress").hidden = true;
   invalidatePreview();
   for (const id of ["entryTableBody","entryTableHead","noteEntryFields","stockSummary","entryTableSearchDropdown",
     "stockSummarySearchDropdown","resultLines","summaryList","currentFieldsList","currentNoteFieldsList","manageList",
@@ -1307,7 +1370,7 @@ function refreshDairyLearning() {
 }
 function renderDairyEvidence() {
   const date=todayStr(), key=byId("dairyProduct").value;
-  const item=items.find(it=>sameId(it.id,key));
+  const item=itemIndex.get(String(key));
   if (!reviewAllowed || !reviewData || !item || !dairyEnabled()) return;
   const m=dairySnapshot(date).models.get(key), box=byId("dairyEvidence");
   const unit=item.unit||"件", day="周"+"日一二三四五六"[dairyWeekday(date)];
@@ -1326,7 +1389,7 @@ function renderDairyEvidence() {
     line("单日高耗核对参考线约 "+dairyRound(m.threshold)+unit+"。异常差额、疑似多写或少写 0 另行核对。");
   }
   line(m.links.length ? "用量经常一起变化的商品有 "+m.links.map(l=>
-    items.find(it=>sameId(it.id,l.id)).name+"（"+l.n+" 个共同盘点日）").join("、")+"。" :
+    itemIndex.get(String(l.id)).name+"（"+l.n+" 个共同盘点日）").join("、")+"。" :
     "尚未发现稳定的关联商品，暂不交叉提醒。");
   line("高耗反馈中，正常波动 "+m.verified+" 次，已更正 "+m.corrected+" 次。特殊情况 "+m.special+
     " 次已排除。"+(m.offset ? "高耗判断的容差已"+(m.offset>0?"放宽":"收紧")+"约 "+Math.round(Math.abs(m.offset)*100)+"%。" : "高耗容差保持默认。"));
@@ -1433,10 +1496,9 @@ function dairyNotice(item, records, date, result, context) {
   return tip && { ...tip, name: item.name, itemId:String(item.id) };
 }
 function checkDairyEntry(entry, date) {
-  const item = items.find(it => sameId(it.id,entry.itemId));
+  const item = itemIndex.get(String(entry.itemId));
   if (!item) return null;
-  const rows = Object.values(historyRowsByDate).flat().filter(r => sameId(r.itemId,entry.itemId));
-  const records = ledgerMath.timeline(rows, stockFieldId, incomingFieldId);
+  const records = recordsFor(entry.itemId);
   const result = ledgerMath.calculate(records, date, entry.values, stockFieldId, incomingFieldId, item.totalStock, item.price);
   const old = records.find(r => r.date === date);
   return {
@@ -1492,6 +1554,11 @@ function showDairyDraft(itemId) {
   } catch (err) { showSaveMessage(err.message,true); }
 }
 let items = [];
+const itemIndex = new Map();
+const historyIndex = new Map();
+function recordsFor(id) {
+  return ledgerMath.timeline(historyIndex.get(String(id)) || [],stockFieldId,incomingFieldId);
+}
 let fields = [];              // 这个分类当前配置的录入字段 [{id,name,type,role}]
 let stockFieldId = null;      // fields 里 role==="stock_check" 的那个字段 id(可能没有)
 let incomingFieldId = null;   // fields 里 role==="incoming" 的那个字段 id(可能没有)
@@ -1880,10 +1947,10 @@ function renderStoreTiles() {
   stores.forEach(s => {
     const tile = document.createElement("div");
     tile.className = "tile";
-    const initial = (s.name.trim().charAt(0) || "?").toUpperCase();
+    const initial = (String(s.name).trim().charAt(0) || "?").toUpperCase();
     tile.innerHTML = `
       ${manageMode ? '<button class="tile-del">×</button>' : ""}
-      <div class="tile-avatar">${initial}</div>
+      <div class="tile-avatar">${escaped(initial)}</div>
       <div class="tile-name">${escaped(s.name)}</div>
     `;
     tile.addEventListener("click", () => { if (!manageMode) selectStore(s); });
@@ -1972,8 +2039,11 @@ async function fillMissing(list) {
 }
 // 用本机已有的数据数一下缺货和偏低，不额外请求。
 function stockNote(id) {
-  const low = (local.get("snap:" + id)?.items || []).map(it => it.lowStock?.status);
-  const out = low.filter(v => v === "out").length, few = low.filter(v => v === "low").length;
+  let out = 0, few = 0;
+  for (const it of local.get("snap:" + id)?.items || []) {
+    if (it.lowStock?.status === "out") out++;
+    else if (it.lowStock?.status === "low") few++;
+  }
   return out || few ? `<div class="tile-note">${[out && `<b class="out">缺货 ${out}</b>`, few && `<b class="low">偏低 ${few}</b>`].filter(Boolean).join("　")}</div>` : "";
 }
 function renderCategoryTiles() {
@@ -1985,10 +2055,10 @@ function renderCategoryTiles() {
   categories.forEach(c => {
     const tile = document.createElement("div");
     tile.className = "tile";
-    const initial = (c.name.trim().charAt(0) || "?").toUpperCase();
+    const initial = (String(c.name).trim().charAt(0) || "?").toUpperCase();
     tile.innerHTML = `
       ${manageMode ? '<button class="tile-del">×</button>' : ""}
-      <div class="tile-avatar">${initial}</div>
+      <div class="tile-avatar">${escaped(initial)}</div>
       <div class="tile-name">${escaped(c.name)}</div>
       ${stockNote(c.id)}
     `;
@@ -2202,6 +2272,7 @@ async function selectCategory(cat) {
   document.getElementById("fieldsManage").style.display = "none";
   editingEntry = null;
   todayInputs = {};
+  stockFilter = "all";
   stockSummaryExpanded = false;
   lowStockDigestExpanded = false;
   lowStockRowDetailExpanded = new Set();
@@ -2615,7 +2686,7 @@ function collectNoteValues() {
 
 // ---------- 长物品列表:搜索跳转 + 展开全部 ----------
 // 仓储这种分类物品可能有几十上百个,"目前总库存"磁贴和"今天的记录"表格默认
-// 都只显示前 ITEM_LIST_PAGE_SIZE 个,底部一个"展开全部"提示点了才露出剩下的;
+// 录入表默认显示前 ITEM_LIST_PAGE_SIZE 个，库存概览先显示 6 个,底部一个"展开全部"提示点了才露出剩下的;
 // 配一个搜索框,打字实时列出匹配的物品名,点一个就跳过去——如果当前是收起
 // 状态,先自动展开再滚动定位,不然目标节点根本不在 DOM 里,querySelector 找
 // 不到。两个列表(磁贴/表格行)各自独立一份展开状态和渲染函数,搜索框的
@@ -2635,13 +2706,13 @@ function setupItemSearch(inputEl, dropdownEl, onJump) {
   function renderMatches() {
     const q = inputEl.value.trim().toLowerCase();
     if (!q) { closeDropdown(); return; }
-    const matches = items.filter(it => it.name.toLowerCase().includes(q)).slice(0, 8);
+    const matches = items.filter(it => String(it.name).toLowerCase().includes(q)).slice(0, 8);
     if (!matches.length) {
       dropdownEl.innerHTML = `<div class="item-search-empty">没有匹配的物品</div>`;
       dropdownEl.style.display = "block";
       return;
     }
-    dropdownEl.innerHTML = matches.map(it => `<div class="item-search-option" data-id="${it.id}">${it.name}</div>`).join("");
+    dropdownEl.innerHTML = matches.map(it => `<div class="item-search-option" data-id="${escaped(it.id)}"><span class="entry-item-name">${escaped(it.name)}</span></div>`).join("");
     dropdownEl.style.display = "block";
     dropdownEl.querySelectorAll(".item-search-option").forEach(opt => {
       // mousedown 而不是 click——input 的 blur 会比 click 先触发,把 dropdown
@@ -2654,32 +2725,77 @@ function setupItemSearch(inputEl, dropdownEl, onJump) {
       });
     });
   }
+  inputEl.addEventListener("keydown", e => {
+    if (e.isComposing) return;
+    if (e.key === "Escape") closeDropdown();
+    const first = dropdownEl.querySelector(".item-search-option");
+    if (e.key !== "Enter" || !first) return;
+    e.preventDefault();
+    onJump(first.dataset.id);
+    inputEl.value = "";
+    closeDropdown();
+  });
   inputEl.addEventListener("input", renderMatches);
   inputEl.addEventListener("focus", renderMatches);
   inputEl.addEventListener("blur", closeDropdown);
 }
 
 function jumpToStockTile(itemId) {
-  if (!stockSummaryExpanded) { stockSummaryExpanded = true; renderStockSummary(); }
-  const el = document.querySelector(`#stockSummary .stock-tile[data-item-id="${itemId}"]`);
+  const selector = `#stockSummary .stock-tile[data-item-id="${CSS.escape(String(itemId))}"]`;
+  if (!document.querySelector(selector)) {
+    stockFilter = "all";
+    stockSummaryExpanded = true;
+    renderStockSummary();
+  }
+  const el = document.querySelector(selector);
   if (!el) return;
-  el.scrollIntoView({ behavior: "smooth", block: "center" });
+
+  el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "center" });
   el.classList.add("item-jump-highlight");
   setTimeout(() => el.classList.remove("item-jump-highlight"), 1800);
 }
 
 function jumpToEntryRow(itemId) {
-  if (!entryTableExpanded) { entryTableExpanded = true; renderItemRows(); }
-  const el = document.querySelector(`#entryTableBody tr[data-item-id="${itemId}"]`);
+  const selector = `#entryTableBody tr[data-item-id="${CSS.escape(String(itemId))}"]`;
+  if (!document.querySelector(selector)) {
+
+    entryTableExpanded = true;
+    renderItemRows();
+  }
+  const el = document.querySelector(selector);
   if (!el) return;
-  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.querySelector("input")?.focus({preventScroll:true});
+  el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "center" });
   el.classList.add("item-jump-highlight");
   setTimeout(() => el.classList.remove("item-jump-highlight"), 1800);
 }
 
 // ---------- 分类详情:今日录入(字段是动态的,由这个分类自己配置)
 // 表格布局:字段名在最上面一行当表头,下面一行一个物品,类似 Excel。----------
+const filledRows = new Set();
+function updateEntryProgress() {
+  const box = byId("entryProgress");
+  box.querySelector("span").textContent = `已填 ${filledRows.size} / ${items.length}`;
+  const bar = box.querySelector("progress");
+  bar.max = items.length;
+  bar.value = filledRows.size;
+  box.querySelector("button").hidden = !stockFieldId;
+}
+byId("entryProgress").querySelector("button").onclick = () => {
+  const card = byId("stockSummaryCard");
+  card.classList.remove("card-collapsed");
+  card.querySelector(".card-toggle-chevron").setAttribute("aria-expanded","true");
+  card.scrollIntoView({block:"start"});
+};
+function trackEntry(id) {
+  const filled = fields.some(f => (todayInputs[id]?.[f.id] ?? "") !== "");
+  if (filled) filledRows.add(String(id));
+  else filledRows.delete(String(id));
+  return filled;
+}
 function renderItemRows() {
+  byId("entryProgress").hidden = !items.length || !fields.length;
+  filledRows.clear();
   const tableWrap = document.getElementById("entryTableWrap");
   const head = document.getElementById("entryTableHead");
   const body = document.getElementById("entryTableBody");
@@ -2714,18 +2830,23 @@ function renderItemRows() {
   tableWrap.style.display = "block";
   searchWrap.style.display = "block";
 
-  head.innerHTML = `<th>物品</th>` + fields.map(f => `<th>${f.name}</th>`).join("");
+  head.innerHTML = `<th>物品</th>` + fields.map(f => `<th>${escaped(f.name)}</th>`).join("");
 
+  items.forEach(it => trackEntry(it.id));
+  updateEntryProgress();
   const visibleItems = entryTableExpanded ? items : items.slice(0, ITEM_LIST_PAGE_SIZE);
   visibleItems.forEach(it => {
     const prevVal = latestStockCheck[it.id];
-    const nameHint = stockFieldId
-      ? `<small>上次 ${prevVal !== undefined ? prevVal + it.unit : "暂无记录"}</small>`
+    const nameHint = stockFieldId && prevVal == null ? "" : stockFieldId
+      ? `<small>上次 ${escaped(prevVal) + escaped(it.unit)}</small>`
       : `<small>${currencySymbol(it.currency)}${ledgerMath.round(Number(it.price)).toFixed(2)}/${it.unit}</small>`;
     const tr = document.createElement("tr");
     tr.dataset.itemId = it.id;
-    tr.innerHTML = `<td class="item-name-cell">${it.name}${nameHint}</td>` +
-      fields.map(f => `<td><input type="${f.type === "number" ? "number" : "text"}" ${f.type === "number" ? 'step="1" inputmode="decimal"' : ""} aria-label="${escaped(it.name)} ${escaped(f.name)}" data-id="${it.id}" data-field="${f.id}"></td>`).join("");
+    const state = stockState(it);
+    tr.classList.toggle("has-entry",filledRows.has(String(it.id)));
+    const badge = stockFieldId ? `<span class="entry-state" data-stock="${state}">${stockLabels[state]}</span>` : "";
+    tr.innerHTML = `<td class="item-name-cell"><span class="entry-item-name">${escaped(it.name)}</span>${badge}${nameHint}</td>` +
+      fields.map(f => `<td><input type="${f.type === "number" ? "number" : "text"}" ${f.type === "number" ? 'step="any" inputmode="decimal"' : ""} placeholder=" " aria-label="${escaped(it.name)} ${escaped(f.name)}" data-id="${escaped(it.id)}" data-field="${escaped(f.id)}"></td>`).join("");
     body.appendChild(tr);
   });
 
@@ -2750,6 +2871,9 @@ function renderItemRows() {
     }
     inp.addEventListener("input", () => {
       (todayInputs[id] ||= {})[field] = inp.value;
+      const before = filledRows.size;
+      inp.closest("tr").classList.toggle("has-entry",trackEntry(id));
+      if (before !== filledRows.size) updateEntryProgress();
       invalidatePreview();
       showSaveMessage("");
     });
@@ -2779,18 +2903,10 @@ function computeToday() {
   const lines = [], entries = draftEntries(), date = todayStr();
   const context = dairyEnabled() ? dairyContext(date,entries) : null;
   let totalConverted = 0, count = 0, incomplete = false;
-  const groups = new Map();
-  for (const rows of Object.values(historyRowsByDate)) {
-    for (const row of rows) {
-      const key = String(row.itemId);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(row);
-    }
-  }
   try {
     for (const entry of entries) {
-      const it = items.find(item => sameId(item.id, entry.itemId));
-      const records = ledgerMath.timeline(groups.get(String(it.id)) || [], stockFieldId, incomingFieldId);
+      const it = itemIndex.get(String(entry.itemId));
+      const records = recordsFor(it.id);
       const r = ledgerMath.calculate(records, date, entry.values, stockFieldId, incomingFieldId, it.totalStock, it.price);
       if (dairyEnabled()) {
         const n = dairyNotice(it,records,date,r,context);
@@ -2922,6 +3038,8 @@ function saveDirectly() { return submitDraft(false); }
 
 function applyItemsAndStock(data) {
   items = data.items || [];
+  itemIndex.clear();
+  for (const it of items) itemIndex.set(String(it.id),it);
   latestStockCheck = data.latestStockCheck || {};
   stockFieldId = data.stockCheckFieldId || null;
   // 没配置"库存盘点"字段的分类,起始库存填了也没地方存,直接不显示这个输入框。
@@ -3003,16 +3121,16 @@ function renderLowStockDigest() {
   wrap.style.display = "block";
   const visible = lowStockDigestExpanded ? flagged : flagged.slice(0, LOW_STOCK_DIGEST_PAGE_SIZE);
   const rowsHtml = visible.map(it => {
-    const detailOpen = lowStockRowDetailExpanded.has(it.id);
+    const detailOpen = lowStockRowDetailExpanded.has(String(it.id));
     const detailToggle = it.lowStock.status === "low"
-      ? `<span class="low-stock-detail-toggle" data-detail-toggle="${it.id}">${detailOpen ? "收起" : "详情"}</span>`
+      ? `<button class="low-stock-detail-toggle" aria-expanded="${detailOpen}" data-detail-toggle="${escaped(it.id)}">${detailOpen ? "收起" : "详情"}</button>`
       : "";
     const detailBody = (it.lowStock.status === "low" && detailOpen)
-      ? `<div class="low-stock-detail-body">${lowStockDetailText(it)}</div>` : "";
+      ? `<div class="low-stock-detail-body">${escaped(lowStockDetailText(it))}</div>` : "";
     return `
-    <div class="low-stock-digest-row" data-item-id="${it.id}">
+    <div class="low-stock-digest-row" data-stock="${stockState(it)}" data-item-id="${escaped(it.id)}">
       <span class="low-stock-dot low-stock-dot-${it.lowStock.status}"></span>
-      <span class="low-stock-digest-name">${it.name}</span>
+      <span class="low-stock-digest-name">${escaped(it.name)}</span>
       <span class="low-stock-digest-detail">${lowStockLabel(it.lowStock)}</span>
       ${detailToggle}
       ${detailBody}
@@ -3036,13 +3154,37 @@ function renderLowStockDigest() {
       if (lowStockRowDetailExpanded.has(id)) lowStockRowDetailExpanded.delete(id);
       else lowStockRowDetailExpanded.add(id);
       renderLowStockDigest();
+      wrap.querySelector(`[data-detail-toggle="${CSS.escape(id)}"]`)?.focus({preventScroll:true});
     });
   });
   const toggleEl = document.getElementById("lowStockDigestToggle");
   if (toggleEl) toggleEl.addEventListener("click", () => { lowStockDigestExpanded = !lowStockDigestExpanded; renderLowStockDigest(); });
 }
 
+let stockFilter = "all";
+const stockLabels = {all:"全部",out:"缺货",low:"偏低",ok:"正常",unknown:"未记录"};
+function stockState(it) {
+  if (it.lowStock) return it.lowStock.status;
+  return latestStockCheck[it.id] == null ? "unknown" : "ok";
+}
+function renderStockFilters() {
+  const counts = {all:items.length,out:0,low:0,ok:0,unknown:0};
+  for (const it of items) counts[stockState(it)]++;
+  if (!counts[stockFilter]) stockFilter = "all";
+  byId("stockFilters").innerHTML = Object.entries(stockLabels).map(([key,label]) =>
+    `<button type="button" data-stock="${key}" aria-pressed="${key===stockFilter}" ${counts[key] ? "" : "disabled"}><span>${label}</span><b>${counts[key]}</b></button>`).join("");
+}
+byId("stockFilters").addEventListener("click", e => {
+  const key = e.target.closest("button")?.dataset.stock;
+  if (!key || key === stockFilter) return;
+  stockFilter = key;
+  stockSummaryExpanded = false;
+  renderStockSummary();
+  byId("stockFilters").querySelector('[aria-pressed=true]').focus({preventScroll:true});
+});
 function renderStockSummary() {
+  byId("stockFilters").hidden = !stockFieldId;
+  byId("stockEditHint").hidden = true;
   const card = document.getElementById("stockSummaryCard");
   const el = document.getElementById("stockSummary");
   const searchWrap = document.getElementById("stockSummarySearch");
@@ -3063,39 +3205,43 @@ function renderStockSummary() {
   }
   card.style.display = "block";
   searchWrap.style.display = "block";
-  renderLowStockDigest();
+  renderStockFilters();
+  if (stockFilter === "all") renderLowStockDigest();
+  else digestWrap.style.display = "none";
   el.className = "stock-grid";
   el.innerHTML = "";
   const canEdit = isShiftLeaderUp();
-  const visibleItems = stockSummaryExpanded ? items : items.slice(0, ITEM_LIST_PAGE_SIZE);
+  const shelfSize = stockFilter === "all" ? 6 : ITEM_LIST_PAGE_SIZE;
+  const filtered = stockFilter === "all" ? items : items.filter(it => stockState(it) === stockFilter);
+  const visibleItems = stockSummaryExpanded ? filtered : filtered.slice(0, shelfSize);
   byId("stockEditHint").hidden = !canEdit;
   visibleItems.forEach(it => {
     const val = latestStockCheck[it.id];
-    const tile = document.createElement("div");
-    const statusClass = it.lowStock ? "stock-tile-" + it.lowStock.status : (val !== undefined ? "stock-tile-ok" : "");
-    tile.className = "stock-tile" + (statusClass ? " " + statusClass : "");
+    const tile = document.createElement(canEdit ? "button" : "div");
+    tile.dataset.stock = stockState(it);
+    tile.className = "stock-tile stock-tile-" + tile.dataset.stock;
     tile.dataset.itemId = it.id;
-    const hint = val !== undefined ? "" : canEdit ? "点击设置" : "暂无记录";
-    const statusLabel = it.lowStock ? lowStockTileLabel(it.lowStock) : "";
+    const hint = val == null && canEdit ? "点击设置" : "";
+    const statusLabel = it.lowStock ? lowStockTileLabel(it.lowStock) : stockLabels[stockState(it)];
+    if (hint) tile.title = hint;
     tile.innerHTML = `
-      <div class="stock-tile-name">${it.name}</div>
-      <div class="stock-tile-value">${val !== undefined ? val : "--"}<span class="unit">${it.unit}</span></div>
+      <div class="stock-tile-name">${escaped(it.name)}</div>
+      <div class="stock-tile-value">${val != null ? escaped(val) : "—"}<span class="unit">${escaped(it.unit)}</span></div>
       ${statusLabel ? `<div class="stock-tile-status">${statusLabel}</div>` : ""}
-      ${hint ? `<div class="stock-tile-hint">${hint}</div>` : ""}
     `;
     // 直接改总库存要求班长及以上——员工正常录入当天盘点(走"今天的记录"表格)
     // 照样会自动把新数值推进总库存,只是不能像这样绕开正常流程直接改这个数字。
     if (canEdit) tile.addEventListener("click", () => editStockFor(it));
     el.appendChild(tile);
   });
-  if (items.length > ITEM_LIST_PAGE_SIZE) {
-    const moreTile = document.createElement("div");
+  if (filtered.length > shelfSize) {
+    const moreTile = document.createElement("button");
     moreTile.className = "stock-tile stock-tile-more";
     if (stockSummaryExpanded) {
       moreTile.innerHTML = `<div class="stock-tile-hint">收起</div>`;
       moreTile.addEventListener("click", () => { stockSummaryExpanded = false; renderStockSummary(); });
     } else {
-      moreTile.innerHTML = `<div class="stock-tile-hint">展开全部<br>(还有 ${items.length - ITEM_LIST_PAGE_SIZE} 项)</div>`;
+      moreTile.innerHTML = `<div class="stock-tile-hint">展开全部(还有 ${filtered.length - shelfSize} 项)</div>`;
       moreTile.addEventListener("click", () => { stockSummaryExpanded = true; renderStockSummary(); });
     }
     el.appendChild(moreTile);
@@ -3156,10 +3302,14 @@ let summaryActiveQuick = "ThisWeek"; // 当前高亮的快捷按钮;手动点日
 
 
 function applyLog(rows) {
+  historyIndex.clear();
   historyRowsByDate = {};
   (rows || []).forEach(r => {
     historyRowsByDate[r.date] = historyRowsByDate[r.date] || [];
     historyRowsByDate[r.date].push(r);
+    const key = String(r.itemId);
+    if (!historyIndex.has(key)) historyIndex.set(key, []);
+    historyIndex.get(key).push(r);
   });
   calendarViewDate = new Date();
   renderCalendar();
@@ -3340,7 +3490,7 @@ function renderSummary() {
       }
       const target = totalsByItem[r.itemId];
       target.usage = ledgerMath.add(target.usage, r.usage);
-      const it = items.find(x => sameId(x.id, r.itemId));
+      const it = itemIndex.get(String(r.itemId));
       const converted = convertAmount(r.cost, currencyFor(it));
       if (converted?.ok) {
         target.costConverted = ledgerMath.add(target.costConverted, converted.value);
@@ -3356,7 +3506,7 @@ function renderSummary() {
   }
   order.forEach(itemId => {
     const t = totalsByItem[itemId];
-    const it = items.find(x => sameId(x.id, itemId));
+    const it = itemIndex.get(String(itemId));
     const row = document.createElement("div");
     row.className = "item-line";
     const tagClass = t.usage < 0 ? "tag restock" : "tag";
@@ -3398,7 +3548,7 @@ function renderIncomingSummary(startStr, endStr) {
   Object.keys(historyRowsByDate).forEach(dateStr => {
     if (dateStr < startStr || dateStr > endStr) return;
     historyRowsByDate[dateStr].forEach(r => {
-      const it = items.find(x => sameId(x.id, r.itemId));
+      const it = itemIndex.get(String(r.itemId));
       if (incomingFieldId) {
         const v = (r.values || {})[incomingFieldId];
         if (v !== undefined && v !== null && v !== "" && !isNaN(Number(v)) && Number(v) !== 0) {
@@ -3725,7 +3875,7 @@ function openDayDetail(date, dayRows) {
         incomingHeader.textContent = "今日进货";
         listEl.appendChild(incomingHeader);
         incomingRows.forEach(r => {
-          const it = items.find(x => sameId(x.id, r.itemId));
+          const it = itemIndex.get(String(r.itemId));
           const incomingVal = Number((r.values || {})[incomingFieldId]);
           const row = document.createElement("div");
           row.className = "item-line history-row";
@@ -3742,7 +3892,7 @@ function openDayDetail(date, dayRows) {
         usageHeader.textContent = "今日消耗";
         listEl.appendChild(usageHeader);
         usageRows.forEach(r => {
-          const it = items.find(x => sameId(x.id, r.itemId));
+          const it = itemIndex.get(String(r.itemId));
           const row = document.createElement("div");
           row.className = "item-line history-row";
           row.title = "点击编辑";
@@ -3991,7 +4141,7 @@ document.getElementById("saveEditBtn").addEventListener("click", async () => {
         value: raw === "" ? null : parseFloat(raw),
       });
     } else {
-      const item = items.find(it => sameId(it.id, editingEntry.itemId));
+      const item = itemIndex.get(String(editingEntry.itemId));
       const payload = {
         categoryId: currentCategory.id, date: editingEntry.date, confirmOverwrite: true,
         entries: [{ itemId: editingEntry.itemId, itemName: editingEntry.itemName, values, price: item ? item.price : 0 }]
@@ -4816,13 +4966,16 @@ function makeCollapsible(cardEl, { defaultOpen = true } = {}) {
   cardEl.dataset.collapsibleInit = "1";
   cardEl.classList.add("card-collapsible");
   if (!defaultOpen) cardEl.classList.add("card-collapsed");
-  const chevron = document.createElement("span");
+  const chevron = document.createElement("button");
+  chevron.type = "button";
+  chevron.setAttribute("aria-label", h2.firstChild.textContent.trim());
+  chevron.setAttribute("aria-expanded", String(defaultOpen));
   chevron.className = "card-toggle-chevron";
   chevron.textContent = "▾";
   h2.appendChild(chevron);
   h2.addEventListener("click", (e) => {
-    if (e.target.closest("button, select, input, a")) return; // 标题里已有的按钮(管理字段/展开等)不触发整卡折叠
-    cardEl.classList.toggle("card-collapsed");
+    if (e.target !== chevron && e.target.closest("button, select, input, a")) return; // 标题里已有的按钮(管理字段/展开等)不触发整卡折叠
+    chevron.setAttribute("aria-expanded",String(!cardEl.classList.toggle("card-collapsed")));
   });
 }
 // "全部记录"/"消耗汇总"/"物品设置"这三张卡片本来就各自带了一个"展开"/
@@ -4837,6 +4990,13 @@ function makeCollapsible(cardEl, { defaultOpen = true } = {}) {
 // 查不到的原样显示：门店、分类、物品和单位是大家自己填的，不翻译。
 // 加新文案时，在 EN 里补一行「中文|English」，{} 是会变的部分。
 const EN = `
+库存状态|Stock status
+正常|In stock
+未记录|No count
+偏低|Low
+已填 {} / {}|Filled {} / {}
+查看库存|View stock
+
 库存管家|SHED
 返回|Back
 返回顶部|Back to top
