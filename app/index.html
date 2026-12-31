@@ -440,6 +440,33 @@
   #countStoreHint { padding-bottom:12px; }
   #pushButton { min-height:44px; }
   @media(max-width:400px){#categoryTiles .tile{gap:8px} #countCenter label {font-size:14px} #countPeople {grid-template-columns:1fr 1fr} }
+  .count-modes { display:flex; padding:4px; border-radius:13px; background:var(--purple-soft); gap:4px; }
+  .count-modes button { flex:1; border-radius:10px; min-height:42px; font-size:14px; font-weight:650; color:var(--ink-dim); }
+  .count-modes button[aria-pressed="true"] { color:white; background:var(--purple); }
+  #modeHelp { margin:8px 0 14px; }
+  .count-box { border-radius:14px; background:var(--purple-soft); padding:14px; margin:12px 0; overflow-wrap:anywhere; }
+  .count-box p { margin:6px 0; }
+  .count-box summary { display:flex; align-items:center; justify-content:space-between; cursor:pointer; font-weight:700; min-height:36px; color:var(--purple); gap:10px; }
+  .count-box summary::-webkit-details-marker {display:none}
+  .count-box summary::after { content:""; width:8px; height:8px; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(45deg); margin:0 4px 4px; flex:none; }
+  .count-box details[open]>summary::after,details.count-box[open]>summary::after {transform:rotate(225deg);margin:4px 4px 0}
+  .count-box button { min-height:42px; padding:7px 12px; font-weight:600; color:var(--purple); border-radius:10px; background:white; font-size:14px; }
+  .count-box .q-main { background:var(--purple); color:white; }
+  .count-box button:disabled {opacity:.55}
+  .q-actions {display:flex; flex-wrap:wrap; gap:8px; margin-top:10px}
+  .q-missing { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(118px,100%),1fr)); gap:6px; max-height:235px; overflow:auto; padding:4px 0; }
+  .q-missing button {text-align:left;overflow-wrap:anywhere}
+  .q-label { display:flex; align-items:center; gap:10px; font-weight:600; line-height:1.5; min-height:48px; cursor:pointer; margin:8px 0 0; }
+  .q-problem { color:var(--warn); font-weight:600; }
+  .entry-table input.q-invalid { outline:2px solid var(--warn); }
+  .entry-table td .q-problem { display:block; font-size:12px; }
+  .q-card { background:white; padding:12px; border-radius:11px; margin-top:10px; font-size:14px; }
+  .q-card button:not(.q-main) {background:var(--purple-soft)}
+  .q-facts {color:var(--ink-dim); font-size:13px;line-height:1.65}
+  .q-card summary {font-size:14px;color:var(--ink)}
+  .q-title {font-weight:750; color:var(--purple); font-size:16px}
+  #countCheck[hidden],#modePanel[hidden],#qualityPanel[hidden],#oldItems[hidden]{display:none!important}
+
 </style>
 </head>
 <body>
@@ -636,6 +663,14 @@
       <div id="noteEntrySection" style="display:none;margin-bottom:14px;">
         <div id="noteEntryFields"></div>
       </div>
+      <div id="modePanel" hidden>
+        <div class="count-modes">
+          <button type="button" data-mode="count">盘点剩余</button>
+          <button type="button" data-mode="receive">仅进货</button>
+          <button type="button" data-mode="both">一起填</button>
+        </div>
+        <p class="hint" id="modeHelp" role="status"></p>
+      </div>
       <div class="item-search" id="entryTableSearch" style="display:none;">
         <input type="text" id="entryTableSearchInput" placeholder="搜索物品…">
         <div class="item-search-dropdown" id="entryTableSearchDropdown"></div>
@@ -656,7 +691,7 @@
     </div>
 
     <div class="card" id="resultCard" style="display:none;">
-      <h2>今日消耗汇总</h2>
+      <h2><span id="previewHeading">今日消耗汇总</span></h2>
       <div class="summary-grid">
         <div class="stat">
           <div class="label">消耗种类</div>
@@ -670,6 +705,7 @@
       <div id="resultLines" style="margin-top:12px;"></div>
       <div id="dairyToday" class="dairy-review" aria-live="polite"></div>
       <div id="dairyReasons"></div>
+      <section class="count-box" id="countCheck" hidden></section>
       <button class="btn-primary" id="saveBtn">保存记录</button>
       <div class="status-line" id="saveStatus"></div>
     </div>
@@ -751,6 +787,15 @@
 
     <div class="card" id="itemsSettingsCard">
       <h2>物品设置 <button class="btn-ghost" id="toggleItemsBtn">管理</button></h2>
+      <details class="count-box" id="oldItems" hidden></details>
+      <details class="count-box" id="qualityPanel" hidden>
+        <summary>盘点质量报告</summary>
+        <p class="q-facts">查看每次保存时的情况。未盘是当时全店尚未填写的物品，不代表个人漏填。</p>
+        <button id="qualityReload" type="button">刷新</button>
+        <div id="qualityRows"></div>
+        <p id="qualityMsg" class="q-facts" role="status"></p>
+        <button id="qualityMore" type="button" hidden>更早的报告</button>
+      </details>
       <div id="itemsManage" style="display:none;">
         <div id="itemsBulkDeleteBar" style="display:none;align-items:center;gap:10px;margin-bottom:8px;">
           <label style="display:flex;align-items:center;gap:6px;font-size:13px;">
@@ -925,6 +970,7 @@ const escaped = v => String(v ?? "").replace(/[&<>"']/g, x => ({
   "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
 })[x]);
 function invalidatePreview() {
+  byId("countCheck").hidden=true;byId("countCheck").replaceChildren();
   lastComputed = null;
   byId("dairyDraft").replaceChildren();
   byId("dairyToday").replaceChildren();
@@ -932,6 +978,12 @@ function invalidatePreview() {
   byId("resultCard").style.display = "none";
 }
 function leaveCategory() {
+  byId("countCheck").replaceChildren();byId("countCheck").hidden=true;
+  ++reportSeq; entryMode="count";itemReview=null;reviewingItem=false;
+  byId("oldItems").inert=false;
+  for(const id of ["qualityPanel","oldItems"]){byId(id).open=false;byId(id).hidden=true;}
+  byId("qualityRows").replaceChildren();byId("oldItems").replaceChildren();
+  byId("modePanel").hidden=true;byId("qualityReload").disabled=false;
   dismissReview(true);
   sharedDairyHints = {};
   dairyCache = null;
@@ -1763,7 +1815,7 @@ const local = {
 const sameData = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // 学习反馈只给店长本人看，不留在本机。
 function withoutFeedback(snap) {
-  const { canViewReview, ...rest } = snap;
+  const { canViewReview, itemReview, ...rest } = snap;
   return { ...rest, log: snap.log.map(r => {
     if (!r.values || !Object.hasOwn(r.values, "__dairyReviewV1")) return r;
     const { __dairyReviewV1, ...values } = r.values;
@@ -2529,7 +2581,7 @@ async function refreshCategory(quiet = false) {
   const key = "snap:" + categoryId, before = local.get(key), clean = withoutFeedback(data);
   if(!before||!quiet||!sameData(before,clean))local.set(key,clean);
   if (version !== pageVersion || request !== requestVersion) return false;
-  if (!quiet || !before || data.canViewReview || before!==local.get(key)) {
+  if (!quiet || !before || data.itemReview || data.canViewReview || before!==local.get(key)) {
     if (quiet) await whenNotTyping();
     if (version !== pageVersion || request !== requestVersion) return false;
     applySnapshot(data);
@@ -2551,6 +2603,10 @@ function applySnapshot(data) {
   applyItemsAndStock(data);
   applySettlementCurrency(data.currency || "CNY");
   applyLog(data.log);
+  itemReview=isManagerUp()&&data.itemReview?.other?data.itemReview:null;
+  drawOldItems();
+  byId("qualityPanel").hidden=!isAdmin()||!stockFieldId||!itemReview;
+  if(byId("qualityPanel").open)fetchQuality();
   dismissReview(true);
   sharedDairyHints=data.dairyHints||{};
   reviewAllowed=dairyEnabled() && isManagerUp() && data.canViewReview===true;
@@ -2932,6 +2988,232 @@ function jumpToEntryRow(itemId) {
 
 // ---------- 分类详情:今日录入(字段是动态的,由这个分类自己配置)
 // 表格布局:字段名在最上面一行当表头,下面一行一个物品,类似 Excel。----------
+// 按当前模式展示对应字段，不在后台提交看不到的进货数或剩余数。
+let entryMode="count", itemReview=null, reportSeq=0, reviewingItem=false;
+const entered=v=>v!=null&&String(v).trim()!=="";
+
+function modeFields(){
+  if(!stockFieldId||!incomingFieldId||entryMode==="both")return fields;
+  return fields.filter(f=>!sameId(f.id,entryMode==="count"?incomingFieldId:stockFieldId));
+}
+function renderModes(){
+  const panel=byId("modePanel");
+  panel.hidden=!stockFieldId||!incomingFieldId||!items.length;
+  for(const b of panel.querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.mode===entryMode));
+  byId("modeHelp").textContent=entryMode==="count"?"填现在还剩多少。没有了填 0，没盘的留空。":
+    entryMode==="receive"?"只填新到的数量，不填库存，不检查漏盘。":"进货填新到的数量，盘点填收货后实际剩余。";
+  byId("calcBtn").textContent=entryMode==="receive"?"核对进货":"计算今日消耗";
+}
+byId("modePanel").onclick=e=>{
+  const b=e.target.closest("button[data-mode]");
+  if(!b||saving||b.dataset.mode===entryMode)return;
+  if(badQuantity("entryTableBody")){showSaveMessage("请检查进货和盘点的数字。",true);return;}
+  const next=b.dataset.mode;
+  const hide=next==="count"?incomingFieldId:next==="receive"?stockFieldId:null;
+  if(hide!=null&&Object.values(todayInputs).some(v=>entered(v[hide]))){
+    byId("modeHelp").textContent="另一栏已有输入。请先保存、清空该栏，或选「一起填」。";
+    return;
+  }
+  entryMode=next;invalidatePreview();renderItemRows();showSaveMessage("");
+};
+function todayMissing(entries,date){
+  const done=new Set((historyRowsByDate[date]||[]).filter(r=>entered(r.values?.[stockFieldId])).map(r=>String(r.itemId)));
+  for(const e of entries)if(entered(e.values[stockFieldId]))done.add(String(e.itemId));
+  return items.filter(it=>!done.has(String(it.id)));
+}
+function flagDraft(inp){
+  const tr=inp.closest("tr"),id=inp.dataset.id,it=itemIndex.get(String(id));
+  if(!stockFieldId||!it)return;
+  const values=todayInputs[id]||{},cell=tr.querySelector("td"),count=[...tr.querySelectorAll("input")].find(i=>sameId(i.dataset.field,stockFieldId));
+  cell.querySelector(".q-problem")?.remove();
+  count?.classList.remove("q-invalid");
+  if(!count||!entered(values[stockFieldId]))return;
+  try{
+    const result=ledgerMath.calculate(recordsFor(id),todayStr(),values,stockFieldId,incomingFieldId,it.totalStock,it.price);
+    if(result.usage<0){
+      const msg=document.createElement("span");msg.className="q-problem";
+      msg.textContent="高出 "+(-result.usage)+it.unit+"，请核对";
+      cell.append(msg);count.classList.add("q-invalid");
+    }
+  }catch{ /* 计算时统一提示 */ }
+}
+function showCountCheck(entries,lines,date){
+  const box=byId("countCheck");
+  box.replaceChildren();box.hidden=true;
+  if(!stockFieldId||!entries.some(e=>entered(e.values[stockFieldId])))return;
+  const missing=todayMissing(entries,date);
+  const errors=lines.filter(l=>l.consumed<0&&entered(todayInputs[l.id]?.[stockFieldId]));
+  if(!missing.length&&!errors.length)return;
+  box.hidden=false;
+  const group=document.createElement("div");
+  group.innerHTML='<strong class="q-title">保存前核对</strong><p class="q-facts"></p>';
+  group.querySelector("p").textContent="今天已盘 "+(items.length-missing.length)+" / "+items.length+" 种，含同事已保存的盘点";
+  box.append(group);
+  for(const line of errors){
+    const it=itemIndex.get(String(line.id)),stock=Number(todayInputs[line.id][stockFieldId]);
+    const row=document.createElement("div");row.className="q-card";
+    row.innerHTML='<b class="entry-item-name"></b><p class="q-problem"></p><div class="q-actions"><button type="button">返回核对</button></div>';
+    row.firstChild.textContent=it.name;
+    row.querySelector("p").textContent="按已有库存和进货应最多有 "+ledgerMath.add(stock,line.consumed)+it.unit+"，填了 "+stock+it.unit+"。请核对进货或剩余数量。";
+    row.querySelector("button").onclick=()=>goCount(it.id);
+    box.append(row);
+  }
+  if(missing.length){
+    const section=document.createElement("details");section.open=true;
+    section.innerHTML='<summary><span></span></summary><div class="q-missing"></div>';
+    section.querySelector("span").textContent="还有 "+missing.length+" 种未盘，点名称补填";
+    const list=section.lastChild;
+    for(const it of missing){
+      const b=document.createElement("button");b.type="button";b.className="entry-item-name";b.textContent=it.name;
+      b.onclick=()=>goCount(it.id);list.append(b);
+    }
+    box.append(section);
+  }
+  const ack=document.createElement("label");ack.className="q-label";
+  ack.innerHTML='<input type="checkbox" id="countAccept"><span>已核对，仍按当前内容保存</span>';
+  box.append(ack);
+}
+function goCount(id){
+  const card=byId("todayEntryCard");
+  card.classList.remove("card-collapsed");
+  card.querySelector(".card-toggle-chevron")?.setAttribute("aria-expanded","true");
+  jumpToEntryRow(id);
+  const row=byId("entryTableBody").querySelector('tr[data-item-id="'+CSS.escape(String(id))+'"]');
+  [...(row?.querySelectorAll("input")||[])].find(inp=>sameId(inp.dataset.field,stockFieldId))?.focus({preventScroll:true});
+}
+function qNode(el,tag,text,cls){
+  const node=document.createElement(tag);
+  if(cls)node.className=cls;
+  if(text!=null)node.textContent=text;
+  el.append(node);return node;
+}
+function qButton(el,text,fn,cls){
+  const b=qNode(el,"button",text,cls);b.type="button";b.onclick=fn;return b;
+}
+function drawOldItems(){
+  const root=byId("oldItems"),data=itemReview;
+  root.hidden=!data||!isManagerUp()||!(data.stale.length+data.archived.length+data.kept.length+data.other.length);
+  root.replaceChildren();
+  if(root.hidden)return;
+  const title=qNode(root,"summary","");
+  qNode(title,"span",data.stale.length?"长期未盘 "+data.stale.length+" · 已归档 "+data.archived.length:"物品归档 · 已归档 "+data.archived.length);
+  qNode(root,"p","超过 3 个月未盘点，或已有 3 个月以上记录但从未盘点。归档后不再列入盘点，库存和历史仍保留。","q-facts");
+  const status=qNode(root,"div","","q-problem");status.setAttribute("role","status");
+  for(const key of ["stale","archived","kept","other"]){
+    if(!data[key].length)continue;
+    const list=key==="stale"?root:qNode(root,"details");
+    if(list!==root)qNode(list,"summary",key==="archived"?"恢复已归档物品":key==="kept"?"暂时保留的物品":"手动选择其他物品");
+    if(key==="other"){
+      list.dataset.manual="true";
+      const input=qNode(list,"input");input.type="search";input.placeholder="搜索要归档的物品";input.setAttribute("aria-label",input.placeholder);
+      const empty=qNode(list,"p","没有匹配的物品","hint");empty.hidden=true;
+      input.oninput=()=>{
+        populate();
+        const word=input.value.trim().toLowerCase();
+        let n=0;
+        for(const r of list.querySelectorAll(".q-card")){
+          r.hidden=!r.querySelector("b").textContent.toLowerCase().includes(word);
+          if(!r.hidden)n++;
+        }
+        empty.hidden=!!n;
+      };
+    }
+    let populated=false;
+    const populate=()=>{
+    if(populated)return;
+    populated=true;
+    for(const it of data[key]){
+      const row=qNode(list,"div",null,"q-card");
+      qNode(row,"b",it.name,"entry-item-name");
+      const facts=qNode(row,"div",null,"q-facts");
+      qNode(facts,"div",it.count?"上次盘点 "+it.count:"没有盘点记录");
+      if(it.receipt)qNode(facts,"div","上次进货 "+it.receipt);
+      qNode(facts,"div",it.stock==null?"未记录库存":"账面库存 "+it.stock+it.unit);
+      if(key==="kept")qNode(facts,"div",it.until+" 后再提示");
+      const actions=qNode(row,"div",null,"q-actions");
+      const submit=async(decision,b)=>{
+        if(reviewingItem||saving||!categoryReady)return;
+        if(Object.values(todayInputs[it.id]||{}).some(entered)){
+          status.textContent="这件物品有未保存的输入，请先处理。";status.scrollIntoView({block:"center"});return;
+        }
+        const version=pageVersion,old=b.textContent;
+        b.disabled=reviewingItem=true;root.inert=true;byId("todayEntryCard").inert=true;byId("saveBtn").disabled=true;
+        b.textContent="保存中…";status.textContent="";
+        try{
+          await apiPost("reviewItem",{categoryId:currentCategory.id,itemId:it.id,decision,expected:JSON.stringify([it.name,it.stock,it.count,it.receipt])});
+          if(version!==pageVersion)return;
+          invalidatePreview();
+          await refreshCategory();
+        }catch(err){if(version===pageVersion)status.textContent=err.message;}
+        finally{
+          if(version===pageVersion){
+            b.disabled=reviewingItem=false;root.inert=false;byId("todayEntryCard").inert=false;byId("saveBtn").disabled=false;b.textContent=old;
+          }
+        }
+      };
+      function action(label,decision){
+        const b=qButton(actions,label,()=>submit(decision,b));
+        b.dataset.decision=decision;
+      }
+      function normal(){
+        actions.replaceChildren();
+        if(key==="archived"){action("恢复使用","restore");return;}
+        if(key==="kept"){action("取消暂时保留","undo");return;}
+        if(key==="stale")action("保留 30 天","keep");
+        qButton(actions,"归档",()=>{
+          actions.replaceChildren();
+          qNode(actions,"div","确认从日常录入和库存概览中隐藏这件物品？","q-facts");
+          qButton(actions,"取消",normal);action("确认归档",key==="other"?"manual":"archive");
+        },"q-main");
+      }
+      normal();
+    }
+    };
+    if(key==="other"){
+      list.ontoggle=()=>{if(list.open){list.ontoggle=null;populate();}};
+    }else populate();
+  }
+}
+function qList(el,label,values){
+  if(!values.length)return;
+  const d=qNode(el,"details");
+  qNode(d,"summary",label+" · "+values.length);
+  qNode(d,"div",values.join("、"),"entry-item-name");
+}
+async function fetchQuality(before=null){
+  const panel=byId("qualityPanel"),list=byId("qualityRows"),more=byId("qualityMore"),msg=byId("qualityMsg");
+  if(!isAdmin()||!currentCategory||!panel.open||panel.hidden)return;
+  const seq=++reportSeq,version=pageVersion;
+  if(before==null)list.replaceChildren();
+  more.hidden=true;byId("qualityReload").disabled=true;msg.textContent="加载中…";
+  try{
+    const data=await apiPost("countQuality",{categoryId:currentCategory.id,before});
+    if(version!==pageVersion||seq!==reportSeq||!isAdmin())return;
+    for(const r of data.reports){
+      const row=qNode(list,"details",null,"q-card");
+      const title=qNode(row,"summary");
+      const heading=qNode(title,"div");
+      qNode(heading,"span",r.date+" · "+r.editor,"entry-item-name");
+      const saved=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",month:"2-digit",day:"2-digit",hourCycle:"h23",hour:"2-digit",minute:"2-digit"}).format(new Date(r.saved));
+      qNode(heading,"div","保存于 "+saved+"（太平洋时间）","q-facts");
+      qNode(heading,"div","本次盘点 "+r.submitted.length+" 种，未盘 "+r.missing.length+" 种，异常 "+r.warnings.length+" 种",r.warnings.length?"q-problem":"q-facts");
+      qNode(row,"p","当天累计已盘 "+(r.total-r.missing.length)+" / "+r.total+" 种");
+      for(const w of r.warnings){
+        const warn=qNode(row,"p",null,"q-problem");
+        qNode(warn,"b",w.name+" · ","entry-item-name");
+        qNode(warn,"span","最多 "+w.available+w.unit+"，填了 "+w.stock+w.unit);
+      }
+      qList(row,"保存后未盘",r.missing);qList(row,"本次盘点",r.submitted);
+    }
+    msg.textContent=list.childElementCount?"":"暂无新版盘点报告。旧记录可在「全部记录」中查看。";
+    more.hidden=!data.before;
+    more.onclick=()=>fetchQuality(data.before);
+  }catch(e){if(version===pageVersion&&seq===reportSeq)msg.textContent=e.message;}
+  finally{if(version===pageVersion&&seq===reportSeq)byId("qualityReload").disabled=false;}
+}
+byId("qualityPanel").ontoggle=()=>{if(byId("qualityPanel").open)fetchQuality();};
+byId("qualityReload").onclick=()=>fetchQuality();
+
 const filledRows = new Set();
 function updateEntryProgress() {
   const box = byId("entryProgress");
@@ -2948,12 +3230,14 @@ byId("entryProgress").querySelector("button").onclick = () => {
   card.scrollIntoView({block:"start"});
 };
 function trackEntry(id) {
-  const filled = fields.some(f => (todayInputs[id]?.[f.id] ?? "") !== "");
+  const filled = modeFields().some(f => (todayInputs[id]?.[f.id] ?? "") !== "");
   if (filled) filledRows.add(String(id));
   else filledRows.delete(String(id));
   return filled;
 }
 function renderItemRows() {
+  renderModes();
+  const columns=modeFields();
   byId("entryProgress").hidden = !items.length || !fields.length;
   filledRows.clear();
   const tableWrap = document.getElementById("entryTableWrap");
@@ -2990,7 +3274,7 @@ function renderItemRows() {
   tableWrap.style.display = "block";
   searchWrap.style.display = "block";
 
-  head.innerHTML = `<th>物品</th>` + fields.map(f => `<th>${escaped(f.name)}</th>`).join("");
+  head.innerHTML = `<th>物品</th>` + columns.map(f => `<th>${escaped(f.name)}</th>`).join("");
 
   items.forEach(it => trackEntry(it.id));
   updateEntryProgress();
@@ -3006,7 +3290,7 @@ function renderItemRows() {
     tr.classList.toggle("has-entry",filledRows.has(String(it.id)));
     const badge = stockFieldId ? `<span class="entry-state" data-stock="${state}">${stockLabels[state]}</span>` : "";
     tr.innerHTML = `<td class="item-name-cell"><span class="entry-item-name">${escaped(it.name)}</span>${badge}${nameHint}</td>` +
-      fields.map(f => `<td><input type="${f.type === "number" ? "number" : "text"}" ${f.type === "number" ? 'step="any" inputmode="decimal"' : ""} placeholder=" " aria-label="${escaped(it.name)} ${escaped(f.name)}" data-id="${escaped(it.id)}" data-field="${escaped(f.id)}"></td>`).join("");
+      columns.map(f => `<td><input type="${f.type === "number" ? "number" : "text"}" ${f.type === "number" ? 'step="any" inputmode="decimal"' : ""} placeholder=" " aria-label="${escaped(it.name)} ${escaped(f.name)}" data-id="${escaped(it.id)}" data-field="${escaped(f.id)}"></td>`).join("");
     body.appendChild(tr);
   });
 
@@ -3014,10 +3298,10 @@ function renderItemRows() {
     const moreTr = document.createElement("tr");
     moreTr.className = "item-list-more-row";
     if (entryTableExpanded) {
-      moreTr.innerHTML = `<td colspan="${fields.length + 1}">收起</td>`;
+      moreTr.innerHTML = `<td colspan="${columns.length + 1}">收起</td>`;
       moreTr.addEventListener("click", () => { entryTableExpanded = false; renderItemRows(); });
     } else {
-      moreTr.innerHTML = `<td colspan="${fields.length + 1}">展开全部(还有 ${items.length - ITEM_LIST_PAGE_SIZE} 项)</td>`;
+      moreTr.innerHTML = `<td colspan="${columns.length + 1}">展开全部(还有 ${items.length - ITEM_LIST_PAGE_SIZE} 项)</td>`;
       moreTr.addEventListener("click", () => { entryTableExpanded = true; renderItemRows(); });
     }
     body.appendChild(moreTr);
@@ -3029,8 +3313,11 @@ function renderItemRows() {
     if (dairyEnabled() && (sameId(field,stockFieldId) || sameId(field,incomingFieldId))) {
       inp.addEventListener("change", () => showDairyDraft(id));
     }
+    if(inp.value && sameId(field,stockFieldId))flagDraft(inp);
     inp.addEventListener("input", () => {
+
       (todayInputs[id] ||= {})[field] = inp.value;
+      flagDraft(inp);
       const before = filledRows.size;
       inp.closest("tr").classList.toggle("has-entry",trackEntry(id));
       if (before !== filledRows.size) updateEntryProgress();
@@ -3046,7 +3333,7 @@ function renderItemRows() {
 
 function draftEntries() {
   return items.flatMap(it => {
-    const values = Object.fromEntries(fields.map(f => [f.id, todayInputs[it.id]?.[f.id]])
+    const values = Object.fromEntries(modeFields().map(f => [f.id, todayInputs[it.id]?.[f.id]])
       .filter(([, v]) => v != null && v !== ""));
     return Object.keys(values).length ? [{ itemId: it.id, itemName: it.name, values, price: it.price }] : [];
   });
@@ -3054,9 +3341,9 @@ function draftEntries() {
 function computeToday() {
   if (!categoryReady || saving) return;
   byId("dairyDraft").replaceChildren();
-  if (dairyEnabled() && badQuantity("entryTableBody")) {
+  if (badQuantity("entryTableBody")) {
     invalidatePreview();
-    showSaveMessage("请检查进货和晚盘的数字格式。",true);
+    showSaveMessage("请检查进货和盘点的数字。",true);
     return;
   }
   const notices = [];
@@ -3068,6 +3355,7 @@ function computeToday() {
       const it = itemIndex.get(String(entry.itemId));
       const records = recordsFor(it.id);
       const r = ledgerMath.calculate(records, date, entry.values, stockFieldId, incomingFieldId, it.totalStock, it.price);
+      if([stockFieldId,incomingFieldId].some(k=>k!=null&&entered(entry.values[k])&&Number(entry.values[k])<0))throw Error("请填写非负的进货和盘点数量。");
       if (dairyEnabled()) {
         const n = dairyNotice(it,records,date,r,context);
         if (n) notices.push(n);
@@ -3088,13 +3376,20 @@ function computeToday() {
     return;
   }
   lastComputed = { date, entries, lines };
+  showCountCheck(entries,lines,date);
   showDairyReview("dairyToday",notices);
   renderDairyReasons("dairyReasons",date,entries,notices);
   byId("saveStatus").className = "status-line";
   byId("saveStatus").textContent = "";
 
   const resultCard = document.getElementById("resultCard");
+  resultCard.classList.remove("card-collapsed");
+  resultCard.querySelector(".card-toggle-chevron")?.setAttribute("aria-expanded","true");
   resultCard.style.display = "block";
+  const deliveries=entryMode==="receive";
+  byId("previewHeading").textContent=deliveries?"本次进货":"今日消耗汇总";
+  resultCard.querySelector(".summary-grid").style.display=deliveries?"none":"";
+  byId("saveBtn").textContent=deliveries?"保存进货":"保存记录";
   document.getElementById("resCount").textContent = count;
   byId("resCostLabel").textContent = dairyEnabled() && lines.some(l => l.consumed < 0) ? "暂估金额（含差额）" : "预计花费";
   byId("resCost").textContent = incomplete ? "有金额未换算" : currencySymbol(settlementCurrency) + ledgerMath.round(totalConverted).toFixed(2);
@@ -3104,7 +3399,10 @@ function computeToday() {
   lines.forEach(l => {
     const div = document.createElement("div");
     div.className = "item-line";
-    if (l.onlyIncoming) {
+    if (deliveries) {
+      const qty=todayInputs[l.id][incomingFieldId];
+      div.innerHTML='<span class="entry-item-name">'+l.name+'</span><span class="tag">'+(entered(qty)?"进货 "+escaped(qty)+l.unit:"仅其他字段")+'</span>';
+    } else if (l.onlyIncoming) {
       div.innerHTML = `<span>${l.name} 进货 ${l.incomingVal}${l.unit}</span><span class="tag">仅进货，消耗待盘点</span>`;
     } else if (l.consumed === null) {
       div.innerHTML = `<span>${l.name}</span><span class="tag">缺少可靠基准，暂不计算消耗</span>`;
@@ -3144,6 +3442,11 @@ async function submitDraft(preview) {
     Object.hasOwn(noteDraft, key) && v !== ""));
   const btn = byId(preview ? "saveBtn" : "saveDirectBtn");
   const statusEl = byId(preview ? "saveStatus" : "directSaveStatus");
+  if (reviewingItem)return;
+  if (preview && !byId("countCheck").hidden && !byId("countAccept")?.checked) {
+    statusEl.className="status-line error";statusEl.textContent="请先核对未盘或异常的物品，再勾选确认。";
+    byId("countAccept")?.focus({preventScroll:true});byId("countCheck").scrollIntoView({block:"center"});return;
+  }
   if (preview && dairyEnabled() && !dairyReady("dairyToday",statusEl)) return;
   if (!entries.length && !Object.keys(notes).length) {
     statusEl.className = "status-line error";
@@ -3198,6 +3501,7 @@ function saveDirectly() { return submitDraft(false); }
 
 function applyItemsAndStock(data) {
   items = data.items || [];
+  if(!items.length||!data.stockCheckFieldId||!incomingFieldId)entryMode="count";
   itemIndex.clear();
   for (const it of items) itemIndex.set(String(it.id),it);
   latestStockCheck = data.latestStockCheck || {};
@@ -4271,6 +4575,24 @@ document.getElementById("saveEditBtn").addEventListener("click", async () => {
   const statusEl = byId("editStatus");
   const values = editValues();
   let check = null;
+  if (!dairyEnabled()&&!editingIsNoteEntry&&!editingIsQuickStockOverride&&stockFieldId) {
+    try {
+      if (badQuantity("editEntryFields")||[stockFieldId,incomingFieldId].some(k=>k!=null&&Number(values[k])<0))
+        throw Error("请填写非负的进货和盘点数量。");
+      const it=itemIndex.get(String(active.itemId));
+      if(it){
+        const result=ledgerMath.calculate(recordsFor(it.id),active.date,values,stockFieldId,incomingFieldId,it.totalStock,it.price);
+        const key=JSON.stringify(values);
+        if(result.usage<0 && (active.checkedValues!==key||!byId("editCountAccept")?.checked)){
+          active.checkedValues=key;statusEl.replaceChildren();
+          const label=qNode(statusEl,"label",null,"q-label q-problem");
+          const ack=qNode(label,"input");ack.type="checkbox";ack.id="editCountAccept";
+          qNode(label,"span","高出 "+(-result.usage)+it.unit+"，核对后勾选并再次保存");
+          return;
+        }
+      }
+    }catch(err){statusEl.textContent=err.message;statusEl.className="status-line error";return;}
+  }
   if (dairyEnabled() && active.expectedConflicts) {
     try {
       if (badQuantity("editEntryFields")) throw new Error("请检查进货和晚盘的数字格式。");
@@ -5169,6 +5491,74 @@ const EN = `
 预计可维持{}|Estimated {} left
 盘点提醒|Count reminders
 设置|Settings
+高出 {}，核对后勾选并再次保存|{} over. Review, check the box and save again
+本次进货|This delivery
+进货 {}|Received {}
+保存进货|Save delivery
+仅其他字段|Other fields only
+物品归档 · 已归档 {}|Item archive · {} archived
+手动选择其他物品|Choose another item
+搜索要归档的物品|Find an item to archive
+没有匹配的物品|No matching items
+盘点剩余|Count
+仅进货|Receive
+一起填|Both
+填现在还剩多少。没有了填 0，没盘的留空|Enter what remains. Use 0 for none and leave uncounted items blank
+填现在还剩多少|Enter what remains
+没有了填 0，没盘的留空|Use 0 for none and leave uncounted items blank
+只填新到的数量，不填库存，不检查漏盘|Enter deliveries only. Missing counts will not be flagged
+进货填新到的数量，盘点填收货后实际剩余|Enter the delivery and the remaining stock after receiving it
+另一栏已有输入|The other column has unsaved values
+请先保存、清空该栏，或选「一起填」|Save or clear them first, or select Both
+请检查进货和盘点的数字|Check the received and counted quantities
+核对进货|Review delivery
+高出 {}，请核对|{} over, check entry
+保存前核对|Review before saving
+今天已盘 {} / {} 种，含同事已保存的盘点|{} / {} counted today, including counts saved by others
+按已有库存和进货应最多有 {}，填了 {}|Up to {} available after deliveries, {} entered
+请核对进货或剩余数量|Check deliveries and remaining stock
+返回核对|Review entry
+还有 {} 种未盘，点名称补填|{} uncounted. Tap to enter a count
+已核对，仍按当前内容保存|I reviewed the entries. Save as entered
+请先核对未盘或异常的物品，再勾选确认|Review the items above and check the box to continue
+盘点质量报告|Count quality
+查看每次保存时的情况。未盘是当时全店尚未填写的物品，不代表个人漏填|Each report shows the store's progress at the time of saving, not individual omissions
+查看每次保存时的情况|Each report shows progress at the time of saving
+未盘是当时全店尚未填写的物品，不代表个人漏填|Uncounted items refer to the whole store
+保存于 {}（太平洋时间）|Saved {} PT
+本次盘点 {} 种，未盘 {} 种，异常 {} 种|{} entered · {} outstanding · {} flagged
+当天累计已盘 {} / {} 种|Day total {} / {}
+最多 {}，填了 {}|Up to {} available, {} entered
+保存后未盘 · {}|Outstanding · {}
+本次盘点 · {}|Counted this time · {}
+暂无新版盘点报告|No reports yet
+旧记录可在「全部记录」中查看|Find earlier entries in All records
+更早的报告|Earlier reports
+长期未盘 {} · 已归档 {}|Inactive {} · Archived {}
+超过 3 个月未盘点，或已有 3 个月以上记录但从未盘点|Over 3 months since the last count or first activity without a count
+归档后不再列入盘点，库存和历史仍保留|Archiving hides the item from counts and preserves stock and history
+恢复已归档物品|Restore archived items
+暂时保留的物品|Kept for later
+上次盘点 {}|Last count {}
+没有盘点记录|No count on file
+上次进货 {}|Last delivery {}
+未记录库存|Stock not recorded
+账面库存 {}|Recorded stock {}
+{} 后再提示|Review again on {}
+这件物品有未保存的输入，请先处理|Save or clear this item's draft first
+恢复使用|Restore
+取消暂时保留|Show again
+保留 30 天|Keep for 30 days
+归档|Archive
+确认从日常录入和库存概览中隐藏这件物品？|Hide this item from daily entry and stock overview?
+确认归档|Confirm archive
+物品已归档，请先恢复|Restore the archived item first
+同名物品已归档，请先恢复|An archived item has the same name. Restore it first
+物品或盘点已变化，请刷新后再核对|Stock or counts changed. Refresh and check again
+分类数据不完整，请重新打开|Category data is incomplete. Reopen the category
+物品表列已被占用，请核对|Check the item sheet. The status column is already in use
+盘点报告太大，请缩短物品名称|Count report too large. Shorten item names
+请填写非负的进货和盘点数量|Use non-negative numbers for deliveries and counts
 提醒频率|Frequency
 关闭|Off
 每天|Daily
