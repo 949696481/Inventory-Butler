@@ -1,4 +1,4 @@
-const CACHE_NAME = "kucun-guanjia-v25";
+const CACHE_NAME = "kucun-guanjia-v26";
 const ASSETS = ["./index.html", "./config.js", "./manifest.json", "./icon-192.png", "./icon-512.png",
   "./logo.svg"];
 self.addEventListener("install", event => event.waitUntil((async () => {

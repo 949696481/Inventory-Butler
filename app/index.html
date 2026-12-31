@@ -457,6 +457,9 @@
   .q-missing { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(118px,100%),1fr)); gap:6px; max-height:235px; overflow:auto; padding:4px 0; }
   .q-missing button {text-align:left;overflow-wrap:anywhere}
   .q-label { display:flex; align-items:center; gap:10px; font-weight:600; line-height:1.5; min-height:48px; cursor:pointer; margin:8px 0 0; }
+  .zero-count { margin-left:auto; font-size:12px; background:#fff; color:var(--purple); padding:4px 9px; border-radius:9px; font-weight:650; }
+  .zero-days { color:var(--purple); font-weight:600; margin-top:5px; }
+  #oldItems>details[data-zero] {padding:4px 0 12px;border-bottom:1px solid var(--purple-line);margin-bottom:8px}
   .q-problem { color:var(--warn); font-weight:600; }
   .entry-table input.q-invalid { outline:2px solid var(--warn); }
   .entry-table td .q-problem { display:block; font-size:12px; }
@@ -3091,18 +3094,28 @@ function qButton(el,text,fn,cls){
   const b=qNode(el,"button",text,cls);b.type="button";b.onclick=fn;return b;
 }
 function drawOldItems(){
-  const root=byId("oldItems"),data=itemReview;
-  root.hidden=!data||!isManagerUp()||!(data.stale.length+data.archived.length+data.kept.length+data.other.length);
+  const root=byId("oldItems"),data=itemReview&&{...itemReview,
+    zero:itemReview.other.filter(it=>it.zeroWindow),other:itemReview.other.filter(it=>!it.zeroWindow)};
+  root.hidden=!data||!isManagerUp()||!(data.zero.length+data.stale.length+data.archived.length+data.kept.length+data.other.length);
   root.replaceChildren();
   if(root.hidden)return;
   const title=qNode(root,"summary","");
-  qNode(title,"span",data.stale.length?"长期未盘 "+data.stale.length+" · 已归档 "+data.archived.length:"物品归档 · 已归档 "+data.archived.length);
-  qNode(root,"p","超过 3 个月未盘点，或已有 3 个月以上记录但从未盘点。归档后不再列入盘点，库存和历史仍保留。","q-facts");
+  const total=data.zero.length+data.stale.length;
+  qNode(title,"span",total?"物品归档 · 待核对 "+total:"物品归档 · 已归档 "+data.archived.length);
+  if(data.zero.length)qNode(title,"span","零库存 "+data.zero.length,"zero-count");
+  qNode(root,"p","归档后不再列入盘点，库存和历史仍保留。","q-facts");
   const status=qNode(root,"div","","q-problem");status.setAttribute("role","status");
-  for(const key of ["stale","archived","kept","other"]){
+  for(const key of ["zero","stale","archived","kept","other"]){
     if(!data[key].length)continue;
     const list=key==="stale"?root:qNode(root,"details");
-    if(list!==root)qNode(list,"summary",key==="archived"?"恢复已归档物品":key==="kept"?"暂时保留的物品":"手动选择其他物品");
+    if(key==="zero"){
+      list.dataset.zero="true";
+      list.open=true;
+      qNode(list,"summary","近 3 个月无进货，已盘均为 0");
+      qNode(list,"p","建档已满 3 个月，只看已保存的盘点。空白不算 0，请确认是否停用。","q-facts");
+    }else if(key==="stale"){
+      qNode(list,"p","超过 3 个月未盘点，或已有 3 个月以上记录但从未盘点。","q-facts");
+    }else qNode(list,"summary",key==="archived"?"恢复已归档物品 · "+data.archived.length:key==="kept"?"暂时保留的物品":"手动选择其他物品");
     if(key==="other"){
       list.dataset.manual="true";
       const input=qNode(list,"input");input.type="search";input.placeholder="搜索要归档的物品";input.setAttribute("aria-label",input.placeholder);
@@ -3126,6 +3139,11 @@ function drawOldItems(){
       const row=qNode(list,"div",null,"q-card");
       qNode(row,"b",it.name,"entry-item-name");
       const facts=qNode(row,"div",null,"q-facts");
+      if(it.zeroWindow){
+        const z=it.zeroWindow;
+        qNode(facts,"div","近 3 个月有 "+z.days+" 天盘点，均为 0","zero-days");
+        if(z.days>1)qNode(facts,"div","期间首次盘点 "+z.first);
+      }
       qNode(facts,"div",it.count?"上次盘点 "+it.count:"没有盘点记录");
       if(it.receipt)qNode(facts,"div","上次进货 "+it.receipt);
       qNode(facts,"div",it.stock==null?"未记录库存":"账面库存 "+it.stock+it.unit);
@@ -3140,7 +3158,7 @@ function drawOldItems(){
         b.disabled=reviewingItem=true;root.inert=true;byId("todayEntryCard").inert=true;byId("saveBtn").disabled=true;
         b.textContent="保存中…";status.textContent="";
         try{
-          await apiPost("reviewItem",{categoryId:currentCategory.id,itemId:it.id,decision,expected:JSON.stringify([it.name,it.stock,it.count,it.receipt])});
+          await apiPost("reviewItem",{categoryId:currentCategory.id,itemId:it.id,decision,expected:JSON.stringify([it.name,it.stock,it.count,it.receipt,...(key==="zero"?[it.zeroWindow]:[])])});
           if(version!==pageVersion)return;
           invalidatePreview();
           await refreshCategory();
@@ -3159,11 +3177,11 @@ function drawOldItems(){
         actions.replaceChildren();
         if(key==="archived"){action("恢复使用","restore");return;}
         if(key==="kept"){action("取消暂时保留","undo");return;}
-        if(key==="stale")action("保留 30 天","keep");
+        if(key==="stale"||key==="zero")action("保留 30 天",key==="zero"?"zeroKeep":"keep");
         qButton(actions,"归档",()=>{
           actions.replaceChildren();
           qNode(actions,"div","确认从日常录入和库存概览中隐藏这件物品？","q-facts");
-          qButton(actions,"取消",normal);action("确认归档",key==="other"?"manual":"archive");
+          qButton(actions,"取消",normal);action("确认归档",key==="other"?"manual":key==="zero"?"zeroArchive":"archive");
         },"q-main");
       }
       normal();
@@ -5496,6 +5514,15 @@ const EN = `
 进货 {}|Received {}
 保存进货|Save delivery
 仅其他字段|Other fields only
+物品归档 · 待核对 {}|Archive · {} to review
+零库存 {}|Zero stock {}
+近 3 个月无进货，已盘均为 0|No deliveries and only zero counts in the past 3 months
+建档已满 3 个月，只看已保存的盘点|Items on file for at least 3 months, based on saved counts
+空白不算 0，请确认是否停用|Blanks are excluded. Check whether you still use these items
+近 3 个月有 1 天盘点，均为 0|One zero count in 3 months
+近 3 个月有 {} 天盘点，均为 0|{} count days in 3 months, all zero
+期间首次盘点 {}|First count in period {}
+恢复已归档物品 · {}|Restore archived items · {}
 物品归档 · 已归档 {}|Item archive · {} archived
 手动选择其他物品|Choose another item
 搜索要归档的物品|Find an item to archive
