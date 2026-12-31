@@ -209,6 +209,7 @@
   .stock-tile-status { font-size:12px; background:var(--wash); color:var(--tone); padding:4px 8px; line-height:1.5; border-radius:7px; font-weight:600; }
   .stock-tile-status::before, .entry-state::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:currentColor; margin-right:5px; vertical-align:2px; }
   .entry-state { color:var(--tone); }
+  .stock-line:has(.stock-tile-ok) .stock-reason { color:var(--ink-dim); }
   .stock-reason { display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--warn); font-size:13px; padding:0 4px; margin-top:-7px; }
   .low-stock-detail-toggle { color:var(--purple); font-weight:600; min-height:40px; min-width:44px; text-align:right; }
   .low-stock-detail-body { padding:12px; background:var(--purple-soft); color:var(--ink-dim); font-size:14px; border-radius:10px; margin:0 0 10px; overflow-wrap:anywhere; }
@@ -3235,7 +3236,23 @@ function formatDaysRemaining(days) {
 
 // 每一行"库存偏低"物品自己的计算依据(缺货是 0 库存,不需要解释,不生成这个)。
 // 用的是这个物品自己的真实数字,不是泛泛讲算法。
+function forecastSummary(f) {
+  const day=f.asOf.slice(5).replace("-","/");
+  const d=f.daysRemaining;
+  // 小于两天才标黄，临界值不显示成两天。
+  const amount=d<0.5 ? "不到半天" : d>30 ? "超过 30 天" :
+    d>1.9 && d<2 ? "不到 2 天" : "约 "+(Math.round(d*10)/10)+" 天";
+  const label=f.intervals===1 ? "参考值" : "预估";
+  return day+" 库存 · "+label+" "+amount;
+}
 function lowStockDetailText(it) {
+  const f=it.forecast;
+  if(f) {
+    const rate=Number(f.avgDailyUsage<0.01 ? f.avgDailyUsage.toPrecision(2) : f.avgDailyUsage.toFixed(2));
+    return f.from+" 至 "+f.to+"，"+f.days+" 天共消耗 "+f.used+it.unit+"，日均约 "+rate+it.unit+"。"+
+      "按 "+f.asOf+" 记录的 "+it.totalStock+it.unit+" 估算。"+
+      (f.intervals===1 ? "只有一个完整盘点周期，仅供参考。" : "共 "+f.intervals+" 个完整盘点周期。");
+  }
   const ls = it.lowStock;
   if (ls.reason === "rate") {
     return `最近 30 天日均消耗约 ${ls.avgDailyUsage}${it.unit},目前库存 ${it.totalStock}${it.unit},预计还能维持${formatDaysRemaining(ls.daysRemaining)}。`;
@@ -3320,7 +3337,7 @@ function stockLine(it,canEdit) {
     <span class="stock-tile-value">${val == null ? "—" : escaped(val)}<span class="unit">${escaped(it.unit)}</span></span>`;
   if (canEdit) tile.onclick = () => editStockFor(it);
   row.append(tile);
-  if (state === "low") {
+  if (state === "low" || (state === "ok" && it.forecast)) {
     const id = String(it.id);
     const detail = document.createElement("div");
     detail.className = "low-stock-detail-body";
@@ -3328,7 +3345,7 @@ function stockLine(it,canEdit) {
     const reason = document.createElement("div");
     reason.className = "stock-reason";
     const summary = document.createElement("span");
-    summary.textContent = it.lowStock.reason === "rate" ?
+    summary.textContent = it.forecast ? forecastSummary(it.forecast) : it.lowStock.reason === "rate" ?
       "预计可维持" + formatDaysRemaining(it.lowStock.daysRemaining) : "低于起始库存的 20%";
     const toggle = document.createElement("button");
     toggle.className = "low-stock-detail-toggle";
@@ -5139,6 +5156,16 @@ const EN = `
 查看全部|Show all
 暂无缺货或偏低|No low or out-of-stock items
 低于起始库存的 20%|Below 20% of starting stock
+{} 库存 · 参考值 {}|{} stock · {} (one interval)
+{} 库存 · 预估 {}|{} stock · {}
+超过 30 天|over 30 days
+不到 2 天|under 2 days
+约 1 天|about 1 day
+约 {} 天|about {} days
+{} 至 {}，{} 天共消耗 {}，日均约 {}|{} to {} · {} days · {} used, about {} per day
+按 {} 记录的 {} 估算|Based on stock recorded on {} ({})
+只有一个完整盘点周期，仅供参考|Rough estimate based on one interval
+共 {} 个完整盘点周期|Based on {} complete intervals
 预计可维持{}|Estimated {} left
 盘点提醒|Count reminders
 设置|Settings
